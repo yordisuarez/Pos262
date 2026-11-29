@@ -2206,12 +2206,12 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
               </div>
 
               {/* Live Preview Card */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
                   <span className="text-xs font-bold text-slate-700">Vista Previa del Ticket</span>
                   <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">En vivo</span>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-3 font-mono text-[10.5px] leading-relaxed text-slate-800 space-y-1 shadow-2xs">
+                <div className="rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[10px] leading-tight text-slate-800 space-y-0.5 shadow-2xs">
                   {customHeader && <p className="text-center font-bold text-slate-900">{customHeader}</p>}
                   {customHeader && <p className="text-center text-slate-400">------------------------------</p>}
                   <p className="text-center font-extrabold text-slate-900">

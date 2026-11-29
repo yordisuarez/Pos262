@@ -5142,8 +5142,8 @@ export default function App() {
             </div>
 
             {completedSale ? (
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
+              <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-2">
                   <div className="flex items-start gap-2.5">
                     <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#76B900]" />
                     <div>
@@ -5181,7 +5181,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 font-mono text-[11px] leading-tight text-slate-700 whitespace-pre-wrap">
                   {buildWhatsAppReceiptText(completedSale, businessSettings)}
                 </div>
 
