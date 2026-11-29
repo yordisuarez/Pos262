@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
-  CreditCard,
   Pencil,
   Save,
   Search,
@@ -80,7 +79,6 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
   );
   const [categoryFilter, setCategoryFilter] = useState<string>('Todas');
   const [query, setQuery] = useState<string>('');
-  const [settlingSaleId, setSettlingSaleId] = useState<string | null>(null);
   const [confirmDeleteSaleId, setConfirmDeleteSaleId] = useState<string | null>(null);
   const [deletingSaleId, setDeletingSaleId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string>('');
@@ -216,11 +214,6 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
     };
   }, [sales, effectiveBranchFilter, periodRangeStart, categoryFilter, query, productCategoryMap]);
 
-  const openReceivables = useMemo(
-    () => filteredData.matchedSales.filter((sale) => sale.pendingUsd > 0),
-    [filteredData.matchedSales]
-  );
-
   const stockTurnoverRows = useMemo(() => {
     return products
       .map((product) => {
@@ -242,19 +235,6 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
       })
       .sort((a, b) => b.soldQty - a.soldQty || a.stock - b.stock);
   }, [products, effectiveBranchFilter, branches.length, filteredData.soldQtyByProduct]);
-
-  const handleMarkPaid = async (sale: Sale) => {
-    setSettlingSaleId(sale.id);
-    setFeedback('');
-    try {
-      await onSettleReceivable(sale.id, sale.pendingUsd);
-      setFeedback(
-        `Cobro registrado para recibo ${sale.receiptNumber} (${formatUsd(sale.pendingUsd)}).`
-      );
-    } finally {
-      setSettlingSaleId(null);
-    }
-  };
 
   const openEditSaleModal = (sale: Sale) => {
     if (!canEditOrDeleteSales) return;
@@ -425,7 +405,7 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
             <BarChart3 className="h-4 w-4 text-[#76B900]" />
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                Reportes de ventas y cuentas por cobrar
+                Reportes de ventas
               </h2>
               <p className="text-xs text-slate-500">
                 Filtra por período, sucursal, categoría o nombre de producto
@@ -513,7 +493,7 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
         </div>
       )}
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 font-mono tabular-nums">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3 font-mono tabular-nums">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <p className="font-sans text-xs font-medium text-slate-500">Ingresos totales</p>
           <p
@@ -558,95 +538,6 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
             </span>
           </p>
         </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="font-sans text-xs font-medium text-slate-500">Por cobrar (Crédito)</p>
-          <p
-            className={`mt-1 text-lg font-bold ${
-              filteredData.totalReceivableUsd > 0 ? 'text-amber-700' : 'text-slate-900'
-            }`}
-          >
-            {formatPrimary(filteredData.totalReceivableUsd)}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            <span className={currency === 'USD' ? 'text-[#558B00] font-semibold' : ''}>
-              {formatSecondary(filteredData.totalReceivableUsd)}
-            </span>{' '}
-            · <span className="font-sans">{openReceivables.length} pendientes</span>
-          </p>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2">
-            <CreditCard className="h-4 w-4 text-amber-600" />
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Cuentas por cobrar ({openReceivables.length})
-              </h3>
-              <p className="text-xs text-slate-500">
-                Créditos con saldo pendiente en el período seleccionado
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {openReceivables.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-500">
-            No hay créditos pendientes por cobrar para los filtros activos.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3 font-semibold">Recibo / Cliente</th>
-                  <th className="py-2 px-3 font-semibold">Vencimiento</th>
-                  <th className="py-2 px-3 font-semibold text-right">Total</th>
-                  <th className="py-2 px-3 font-semibold text-right">Abonado</th>
-                  <th className="py-2 px-3 font-semibold text-right">Saldo pendiente</th>
-                  <th className="py-2 pl-3 font-semibold text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {openReceivables.map((sale) => (
-                  <tr key={sale.id} className="hover:bg-slate-50/70">
-                    <td className="py-2 pr-3">
-                      <p className="font-semibold text-slate-900">
-                        <span className="font-mono">{sale.receiptNumber}</span> ·{' '}
-                        {formatCustomerName(sale.customerName)}
-                      </p>
-                      <p className="text-[11px] text-slate-500">{sale.branchName}</p>
-                    </td>
-                    <td className="py-2 px-3 font-mono tabular-nums text-slate-600">
-                      {sale.dueDate || 'Sin fecha'}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
-                      {formatPrimary(sale.totalUsd)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-[#558B00]">
-                      {formatPrimary(sale.paidUsd)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-amber-700">
-                      {formatPrimary(sale.pendingUsd)}
-                    </td>
-                    <td className="py-2 pl-3 text-right">
-                      <button
-                        type="button"
-                        disabled={settlingSaleId === sale.id}
-                        onClick={() => void handleMarkPaid(sale)}
-                        className="rounded-md bg-[#84CC16] px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap cursor-pointer"
-                      >
-                        Marcar pagado
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
