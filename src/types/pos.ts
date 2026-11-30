@@ -24,6 +24,13 @@ export type SyncEntityType =
   | 'cashier'
   | 'businessSettings';
 
+export interface ExtraChargeOption {
+  id: string;
+  name: string;
+  ratePercent: number;
+  enabled: boolean;
+}
+
 export interface BusinessSettings {
   businessName: string;
   rif: string;
@@ -42,6 +49,7 @@ export interface BusinessSettings {
   showOrderNote?: boolean;
   showBranchName?: boolean;
   showExchangeRateLine?: boolean;
+  extraCharges?: ExtraChargeOption[];
   updatedAt: string;
   syncStatus: SyncStatus;
   syncedAt?: string;
@@ -304,6 +312,12 @@ export interface Sale {
   pendingUsd: number;
   changeUsd: number;
   payments: SalePayment[];
+  extraCharges?: Array<{
+    id: string;
+    name: string;
+    ratePercent: number;
+    amountUsd: number;
+  }>;
   notes?: string;
   dueDate?: string;
   createdAt: string;

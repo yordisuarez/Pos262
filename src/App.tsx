@@ -19,6 +19,7 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  Pencil,
   RefreshCw,
   ScanBarcode,
   Search,
@@ -249,6 +250,15 @@ function buildWhatsAppReceiptText(sale: Sale, business?: BusinessSettings): stri
   if (sale.taxUsd > 0) {
     lines.push(`IVA (${Math.round(sale.taxRate * 100)}%): ${formatUsd(sale.taxUsd)}`);
   }
+  if (sale.extraCharges && sale.extraCharges.length > 0) {
+    sale.extraCharges.forEach((ec) => {
+      const ecVes = round2(ec.amountUsd * sale.exchangeRate);
+      const ecParts: string[] = [];
+      if (business?.showUsdReference !== false) ecParts.push(formatUsd(ec.amountUsd));
+      if (business?.showBsTotal !== false) ecParts.push(formatVes(ecVes));
+      lines.push(`${ec.name} (${ec.ratePercent}%): ${ecParts.join(' / ') || formatUsd(ec.amountUsd)}`);
+    });
+  }
 
   const totalParts: string[] = [];
   if (business?.showUsdReference !== false) totalParts.push(formatUsd(sale.totalUsd));
@@ -332,6 +342,73 @@ function buildWhatsAppUrl(sale: Sale, business?: BusinessSettings): string {
     : `https://wa.me/?text=${encodedText}`;
 }
 
+function CartItemPriceEditor({
+  item,
+  currency,
+  exchangeRate,
+  formatPrimary,
+  onCommit,
+}: {
+  item: CartItem;
+  currency: CurrencyMode;
+  exchangeRate: number;
+  formatPrimary: (usd: number) => string;
+  onCommit: (priceUsd: number) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(
+    currency === 'USD' ? item.priceUsd.toFixed(2) : (item.priceUsd * exchangeRate).toFixed(2)
+  );
+
+  useEffect(() => {
+    if (!editing) {
+      setVal(
+        currency === 'USD' ? item.priceUsd.toFixed(2) : (item.priceUsd * exchangeRate).toFixed(2)
+      );
+    }
+  }, [item.priceUsd, currency, exchangeRate, editing]);
+
+  const handleBlurOrSubmit = () => {
+    setEditing(false);
+    const parsed = parseFloat(val.replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      const priceUsd = currency === 'USD' ? parsed : parsed / (exchangeRate > 0 ? exchangeRate : 1);
+      onCommit(Math.max(0, round2(priceUsd)));
+    }
+  };
+
+  if (editing) {
+    return (
+      <input
+        type="number"
+        step="0.01"
+        min="0"
+        autoFocus
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={handleBlurOrSubmit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') handleBlurOrSubmit();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+        className="w-20 rounded border border-[#76B900] bg-white px-1 py-0.5 font-mono text-xs text-slate-950 focus:outline-none"
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => setEditing(true)}
+      title="Clic para editar precio unitario"
+      className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-slate-100 font-mono text-xs font-semibold text-slate-700 cursor-pointer group"
+    >
+      <span>{formatPrimary(item.priceUsd)}/{item.unit || 'und'}</span>
+      <Pencil className="h-2.5 w-2.5 text-slate-400 group-hover:text-[#76B900]" />
+    </button>
+  );
+}
+
 export default function App() {
   const [isReady, setIsReady] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
@@ -403,6 +480,7 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [applyTax, setApplyTax] = useState<boolean>(false);
+  const [activeExtraCharges, setActiveExtraCharges] = useState<Record<string, boolean>>({});
   const [orderNotes, setOrderNotes] = useState<string>('');
   const [mobileCartOpen, setMobileCartOpen] = useState<boolean>(false);
   const [weightPrompt, setWeightPrompt] = useState<{
@@ -3155,6 +3233,16 @@ export default function App() {
     );
   };
 
+  const setCartItemPrice = (productId: string, priceUsd: number) => {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.productId === productId
+          ? { ...item, priceUsd: Math.max(0, round2(priceUsd)) }
+          : item
+      )
+    );
+  };
+
   const removeFromCart = (productId: string) => {
     setCart((prev) => prev.filter((item) => item.productId !== productId));
   };
@@ -3188,11 +3276,37 @@ export default function App() {
       0
     );
     const taxUsd = round2(taxableUsd * taxRate);
-    const totalUsd = round2(subtotalUsd + taxUsd);
+
+    const extraChargesList = businessSettings.extraCharges || [];
+    const appliedExtraCharges = extraChargesList
+      .filter((c) => c.enabled && activeExtraCharges[c.id])
+      .map((c) => {
+        const amountUsd = round2(subtotalUsd * (c.ratePercent / 100));
+        return {
+          id: c.id,
+          name: c.name,
+          ratePercent: c.ratePercent,
+          amountUsd,
+        };
+      });
+    const totalExtraChargesUsd = round2(
+      appliedExtraCharges.reduce((sum, ec) => sum + ec.amountUsd, 0)
+    );
+
+    const totalUsd = round2(subtotalUsd + taxUsd + totalExtraChargesUsd);
     const totalVes = round2(totalUsd * exchangeRate);
     const itemCount = roundQty(cart.reduce((sum, item) => sum + item.quantity, 0));
-    return { subtotalUsd, taxRate, taxUsd, totalUsd, totalVes, itemCount };
-  }, [cart, applyTax, exchangeRate]);
+    return {
+      subtotalUsd,
+      taxRate,
+      taxUsd,
+      appliedExtraCharges,
+      totalExtraChargesUsd,
+      totalUsd,
+      totalVes,
+      itemCount,
+    };
+  }, [cart, applyTax, exchangeRate, businessSettings.extraCharges, activeExtraCharges]);
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3494,6 +3608,7 @@ export default function App() {
       pendingUsd: finalPendingUsd,
       changeUsd: finalChangeUsd,
       payments: finalPayments,
+      extraCharges: cartTotals.appliedExtraCharges.length > 0 ? cartTotals.appliedExtraCharges : undefined,
       notes: orderNotes.trim() || undefined,
       dueDate: saleType === 'credit' ? creditDueDate : undefined,
       createdAt: nowIso,
@@ -3698,9 +3813,13 @@ export default function App() {
                         {item.name}
                       </p>
                       <p className="text-[11px] leading-tight text-slate-400 tabular-nums">
-                        <span className="text-slate-600">
-                          {formatPrimary(item.priceUsd)}/{item.unit || 'und'}
-                        </span>
+                        <CartItemPriceEditor
+                          item={item}
+                          currency={currency}
+                          exchangeRate={exchangeRate}
+                          formatPrimary={formatPrimary}
+                          onCommit={(p) => setCartItemPrice(item.productId, p)}
+                        />
                         {item.sku ? ` · ${item.sku}` : ''}
                       </p>
                     </div>
@@ -3785,7 +3904,7 @@ export default function App() {
             : 'bg-white px-3.5 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -3793,14 +3912,30 @@ export default function App() {
               onChange={(e) => setApplyTax(e.target.checked)}
               className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
             />
-            IVA 16% (gravables)
+            IVA 16%
           </label>
+          {businessSettings.extraCharges && businessSettings.extraCharges.filter(c => c.enabled).length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {businessSettings.extraCharges.filter(c => c.enabled).map((ec) => (
+                <label key={ec.id} className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activeExtraCharges[ec.id])}
+                    onChange={(e) => setActiveExtraCharges(prev => ({ ...prev, [ec.id]: e.target.checked }))}
+                    className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                  />
+                  <span>{ec.name} ({ec.ratePercent}%)</span>
+                </label>
+              ))}
+            </div>
+          )}
           {cart.length > 0 && (
             <button
               type="button"
               onClick={() => {
                 setCart([]);
                 setSelectedCustomerId('');
+                setActiveExtraCharges({});
               }}
               className="text-[11px] font-medium text-slate-500 hover:text-red-600 transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -3828,6 +3963,12 @@ export default function App() {
               <span className="font-medium text-slate-700">{formatPrimary(cartTotals.taxUsd)}</span>
             </div>
           )}
+          {cartTotals.appliedExtraCharges.map((ec) => (
+            <div key={ec.id} className="flex items-center justify-between">
+              <span>{ec.name} ({ec.ratePercent}%)</span>
+              <span className="font-medium text-slate-700">{formatPrimary(ec.amountUsd)}</span>
+            </div>
+          ))}
           <div
             ref={isDesktopAside ? desktopCartTargetRef : undefined}
             className="flex items-baseline justify-between border-t border-slate-200 px-0.5 pt-1.5 transition-shadow"

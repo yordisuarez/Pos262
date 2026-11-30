@@ -36,6 +36,7 @@ import type {
   Cashier,
   CashierPermissions,
   CloudSyncState,
+  ExtraChargeOption,
   Product,
   SubscriptionState,
 } from '../types/pos';
@@ -93,6 +94,7 @@ interface SettingsManagerProps {
     showOrderNote?: boolean;
     showBranchName?: boolean;
     showExchangeRateLine?: boolean;
+    extraCharges?: ExtraChargeOption[];
   }) => Promise<void>;
   onRefreshAutoRate?: () => Promise<{ rate: number; updatedAt?: string } | null>;
   onSaveExchangeRate: (exchangeRate: number) => Promise<void>;
@@ -170,6 +172,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   nightMode = false,
   onToggleNightMode,
 }) => {
+  const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
   const CUSTOM_CATEGORIES_STORAGE_KEY = 'pos_262_custom_categories';
   const mergeSortedCategories = (cats: string[]): string[] => {
     const seen = new Map<string, string>();
@@ -299,6 +302,36 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   const [showOrderNote, setShowOrderNote] = useState<boolean>(businessSettings.showOrderNote !== false);
   const [showBranchName, setShowBranchName] = useState<boolean>(businessSettings.showBranchName !== false);
   const [showExchangeRateLine, setShowExchangeRateLine] = useState<boolean>(businessSettings.showExchangeRateLine !== false);
+  const [extraCharges, setExtraCharges] = useState<ExtraChargeOption[]>(
+    businessSettings.extraCharges || []
+  );
+  const [newEcName, setNewEcName] = useState<string>('');
+  const [newEcRate, setNewEcRate] = useState<string>('');
+
+  const persistExtraChargesChange = async (nextCharges: ExtraChargeOption[]) => {
+    setExtraCharges(nextCharges);
+    const parsedRate = parseFloat(exchangeRateInput.replace(',', '.'));
+    await onSaveBusinessSettings({
+      businessName: businessName.trim(),
+      rif: rif.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      exchangeRate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1,
+      exchangeRateMode: rateMode,
+      exchangeRateUpdatedAt: businessSettings.exchangeRateUpdatedAt,
+      customHeader: customHeader.trim(),
+      customFooter: customFooter.trim(),
+      showCustomerInfo,
+      showItemLines,
+      showUsdReference,
+      showBsTotal,
+      showPaymentMethod,
+      showOrderNote,
+      showBranchName,
+      showExchangeRateLine,
+      extraCharges: nextCharges,
+    });
+  };
   const [exchangeRateInput, setExchangeRateInput] = useState<string>(
     businessSettings.exchangeRate.toFixed(2)
   );
@@ -404,6 +437,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
     setShowOrderNote(businessSettings.showOrderNote !== false);
     setShowBranchName(businessSettings.showBranchName !== false);
     setShowExchangeRateLine(businessSettings.showExchangeRateLine !== false);
+    setExtraCharges(businessSettings.extraCharges || []);
     const formattedRate = businessSettings.exchangeRate.toFixed(2);
     setExchangeRateInput(formattedRate);
     setQuickRateInput(formattedRate);
@@ -452,6 +486,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
         showOrderNote,
         showBranchName,
         showExchangeRateLine,
+        extraCharges,
       });
       setSaveMessage(
         cloudUser && isOnline
@@ -2085,6 +2120,104 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
               placeholder="Av. Bolívar, Edif. Comercial Local 4"
               className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
             />
+          </div>
+
+          {/* Extra Charges Manager Section */}
+          <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-[#76B900]" />
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Gestión de Cargos Extras</h3>
+                <p className="text-[11px] text-slate-500">
+                  Crea, edita o elimina recargos y cargos adicionales (ej. Recargo por Crédito, ITF 3%) para aplicarlos en el carrito
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input
+                  type="text"
+                  placeholder="Nombre del cargo (ej. ITF 3%, Recargo)"
+                  value={newEcName}
+                  onChange={(e) => setNewEcName(e.target.value)}
+                  className="sm:col-span-7 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="Porcentaje (%)"
+                  value={newEcRate}
+                  onChange={(e) => setNewEcRate(e.target.value)}
+                  className="sm:col-span-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = newEcName.trim();
+                    const rate = parseFloat(newEcRate.replace(',', '.'));
+                    if (!name || !Number.isFinite(rate) || rate < 0) return;
+                    const next = [
+                      ...extraCharges,
+                      { id: `ec-${Date.now()}`, name, ratePercent: round2(rate), enabled: true },
+                    ];
+                    setNewEcName('');
+                    setNewEcRate('');
+                    void persistExtraChargesChange(next);
+                  }}
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar
+                </button>
+              </div>
+
+              {extraCharges.length === 0 ? (
+                <p className="py-2 text-center text-xs text-slate-500">
+                  No hay cargos extras configurados.
+                </p>
+              ) : (
+                <div className="space-y-2 pt-1">
+                  {extraCharges.map((ec) => (
+                    <div
+                      key={ec.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={ec.enabled}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            const next = extraCharges.map((item) =>
+                              item.id === ec.id ? { ...item, enabled: checked } : item
+                            );
+                            void persistExtraChargesChange(next);
+                          }}
+                          className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                        />
+                        <span className="font-semibold text-slate-900 truncate">
+                          {ec.name} ({ec.ratePercent}%)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = extraCharges.filter((item) => item.id !== ec.id);
+                            void persistExtraChargesChange(next);
+                          }}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">

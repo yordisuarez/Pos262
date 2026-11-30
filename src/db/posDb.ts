@@ -169,6 +169,7 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   showOrderNote: true,
   showBranchName: true,
   showExchangeRateLine: true,
+  extraCharges: [],
   updatedAt: new Date(0).toISOString(),
   syncStatus: 'synced',
 };
@@ -192,6 +193,7 @@ export async function getLocalBusinessSettings(): Promise<BusinessSettings> {
     'showOrderNote',
     'showBranchName',
     'showExchangeRateLine',
+    'extraCharges',
     'businessSettingsUpdatedAt',
     'businessSettingsSyncStatus',
     'businessSettingsSyncedAt',
@@ -215,6 +217,19 @@ export async function getLocalBusinessSettings(): Promise<BusinessSettings> {
   const rawSyncStatus = map.get('businessSettingsSyncStatus');
   const syncStatus = rawSyncStatus === 'pending' ? 'pending' : 'synced';
 
+  let extraCharges = DEFAULT_BUSINESS_SETTINGS.extraCharges;
+  const rawExtraCharges = map.get('extraCharges');
+  if (rawExtraCharges) {
+    try {
+      const parsed = JSON.parse(rawExtraCharges);
+      if (Array.isArray(parsed)) {
+        extraCharges = parsed;
+      }
+    } catch {
+      // Ignore parse error
+    }
+  }
+
   return {
     businessName: map.get('businessName') || DEFAULT_BUSINESS_SETTINGS.businessName,
     rif: map.get('businessRif') ?? DEFAULT_BUSINESS_SETTINGS.rif,
@@ -233,6 +248,7 @@ export async function getLocalBusinessSettings(): Promise<BusinessSettings> {
     showOrderNote: map.get('showOrderNote') !== 'false',
     showBranchName: map.get('showBranchName') !== 'false',
     showExchangeRateLine: map.get('showExchangeRateLine') !== 'false',
+    extraCharges,
     updatedAt: map.get('businessSettingsUpdatedAt') || DEFAULT_BUSINESS_SETTINGS.updatedAt,
     syncStatus,
     syncedAt: map.get('businessSettingsSyncedAt') || undefined,
@@ -258,6 +274,7 @@ export async function saveLocalBusinessSettings(settings: BusinessSettings): Pro
     { key: 'showOrderNote', value: settings.showOrderNote !== false ? 'true' : 'false' },
     { key: 'showBranchName', value: settings.showBranchName !== false ? 'true' : 'false' },
     { key: 'showExchangeRateLine', value: settings.showExchangeRateLine !== false ? 'true' : 'false' },
+    { key: 'extraCharges', value: JSON.stringify(settings.extraCharges || []) },
     { key: 'businessSettingsUpdatedAt', value: settings.updatedAt },
     { key: 'businessSettingsSyncStatus', value: settings.syncStatus },
   ];
