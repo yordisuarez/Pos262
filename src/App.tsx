@@ -608,6 +608,8 @@ export default function App() {
   const [checkoutError, setCheckoutError] = useState<string>('');
   const [completedSale, setCompletedSale] = useState<Sale | null>(null);
   const [copiedReceiptId, setCopiedReceiptId] = useState<string | null>(null);
+  const [isSubmittingSale, setIsSubmittingSale] = useState<boolean>(false);
+  const isSubmittingSaleRef = useRef<boolean>(false);
 
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [historyTab, setHistoryTab] = useState<'queue' | 'sales'>('queue');
@@ -3505,166 +3507,165 @@ export default function App() {
   };
 
   const handleConfirmSale = async () => {
-    if (!activeBranch || !activeCashier || cart.length === 0) return;
+    if (isSubmittingSaleRef.current || !activeBranch || !activeCashier || cart.length === 0) return;
+    isSubmittingSaleRef.current = true;
+    setIsSubmittingSale(true);
     setCheckoutError('');
 
-    if (saleType === 'credit' && !permissions.allowCreditSales) {
-      setCheckoutError('Tu usuario no tiene permiso para registrar ventas a crédito.');
-      return;
-    }
-
-    if (saleType === 'credit' && !selectedCustomer) {
-      setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
-      return;
-    }
-
-    // For Cash sales, allow direct confirmation using the entered/prefilled amount input.
-    // For "Efectivo Bs", also fall back to the full Bs total if Monto (Bs) is empty/zero.
-    // For Credit sales, ONLY count explicit initial deposits added via "+ Agregar"
-    // so 0 added payments always sends 100% of the sale to Accounts Receivable.
-    let finalPayments = [...payments];
-    const autoAddedPayment = saleType === 'cash' && finalPayments.length === 0;
-    if (autoAddedPayment) {
-      const quickEntry = buildPaymentEntryFromInput();
-      if (quickEntry) {
-        if (
-          selectedMethod === 'Efectivo Bs' &&
-          Math.abs(quickEntry.amountVes - cartTotals.totalVes) < 0.005
-        ) {
-          quickEntry.amountUsd = cartTotals.totalUsd;
-          quickEntry.amountVes = cartTotals.totalVes;
-        }
-        finalPayments = [quickEntry];
-      } else if (selectedMethod === 'Efectivo Bs') {
-        finalPayments = [
-          {
-            method: 'Efectivo Bs',
-            amountUsd: cartTotals.totalUsd,
-            amountVes: cartTotals.totalVes,
-            reference: paymentReference.trim() || undefined,
-          },
-        ];
+    try {
+      if (saleType === 'credit' && !permissions.allowCreditSales) {
+        setCheckoutError('Tu usuario no tiene permiso para registrar ventas a crédito.');
+        return;
       }
-    }
 
-    const totalPaidUsd = round2(finalPayments.reduce((sum, p) => sum + p.amountUsd, 0));
+      if (saleType === 'credit' && !selectedCustomer) {
+        setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
+        return;
+      }
 
-    if (saleType === 'cash' && totalPaidUsd + 0.01 < cartTotals.totalUsd) {
-      setCheckoutError(
-        `Faltan ${formatUsd(round2(cartTotals.totalUsd - totalPaidUsd))} (${formatVes(
-          round2((cartTotals.totalUsd - totalPaidUsd) * exchangeRate)
-        )}) para completar el pago de contado.`
-      );
-      return;
-    }
-
-    if (autoAddedPayment && finalPayments.length > 0) {
-      setPayments(finalPayments);
-    }
-
-    const finalPendingUsd =
-      saleType === 'credit' ? round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd)) : 0;
-    const finalChangeUsd = round2(Math.max(0, totalPaidUsd - cartTotals.totalUsd));
-
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const receiptNumber = `P262-${String(sales.length + 1).padStart(4, '0')}`;
-
-    const newSale: Sale = {
-      id: `sale-${now.getTime()}`,
-      receiptNumber,
-      branchId: activeBranch.id,
-      branchName: activeBranch.name,
-      cashierId: activeCashier.id,
-      cashierName: activeCashier.name,
-      shiftId: activeShift?.id,
-      customerId: selectedCustomer?.id ?? 'generic-client',
-      customerName: selectedCustomer?.name ?? 'Cliente',
-      customerPhone: selectedCustomer?.phone,
-      saleType,
-      items: cart,
-      exchangeRate,
-      subtotalUsd: cartTotals.subtotalUsd,
-      taxRate: cartTotals.taxRate,
-      taxUsd: cartTotals.taxUsd,
-      totalUsd: cartTotals.totalUsd,
-      totalVes: cartTotals.totalVes,
-      paidUsd: totalPaidUsd,
-      pendingUsd: finalPendingUsd,
-      changeUsd: finalChangeUsd,
-      payments: finalPayments,
-      extraCharges: cartTotals.appliedExtraCharges.length > 0 ? cartTotals.appliedExtraCharges : undefined,
-      notes: orderNotes.trim() || undefined,
-      dueDate: saleType === 'credit' ? creditDueDate : undefined,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      syncStatus: 'pending',
-    };
-
-    const queueItem = buildSyncQueueItem({
-      entityType: 'sale',
-      entityId: newSale.id,
-      operation: 'create',
-      summary: `Venta ${receiptNumber} (${saleType === 'cash' ? 'Contado' : 'Crédito'}) ${formatUsd(newSale.totalUsd)}`,
-      timestamp: nowIso,
-    });
-
-    primePosAudio(soundEnabled);
-
-    await db.transaction('rw', [db.sales, db.products, db.customers, db.syncQueue], async () => {
-      await db.sales.put(newSale);
-
-      for (const item of cart) {
-        const prod = await db.products.get(item.productId);
-        if (prod) {
-          const currentStock = prod.stockByBranch[activeBranch.id] ?? 0;
-          await db.products.update(prod.id, {
-            stockByBranch: {
-              ...prod.stockByBranch,
-              [activeBranch.id]: Math.max(0, roundQty(currentStock - item.quantity)),
+      // For Cash sales, allow direct confirmation using the entered/prefilled amount input.
+      // For "Efectivo Bs", also fall back to the full Bs total if Monto (Bs) is empty/zero.
+      // For Credit sales, ONLY count explicit initial deposits added via "+ Agregar"
+      // so 0 added payments always sends 100% of the sale to Accounts Receivable.
+      let finalPayments = [...payments];
+      const autoAddedPayment = saleType === 'cash' && finalPayments.length === 0;
+      if (autoAddedPayment) {
+        const quickEntry = buildPaymentEntryFromInput();
+        if (quickEntry) {
+          if (
+            selectedMethod === 'Efectivo Bs' &&
+            Math.abs(quickEntry.amountVes - cartTotals.totalVes) < 0.005
+          ) {
+            quickEntry.amountUsd = cartTotals.totalUsd;
+            quickEntry.amountVes = cartTotals.totalVes;
+          }
+          finalPayments = [quickEntry];
+        } else if (selectedMethod === 'Efectivo Bs') {
+          finalPayments = [
+            {
+              method: 'Efectivo Bs',
+              amountUsd: cartTotals.totalUsd,
+              amountVes: cartTotals.totalVes,
+              reference: paymentReference.trim() || undefined,
             },
+          ];
+        }
+      }
+
+      const totalPaidUsd = round2(finalPayments.reduce((sum, p) => sum + p.amountUsd, 0));
+
+      if (saleType === 'cash' && totalPaidUsd + 0.01 < cartTotals.totalUsd) {
+        setCheckoutError(
+          `Faltan ${formatUsd(round2(cartTotals.totalUsd - totalPaidUsd))} (${formatVes(
+            round2((cartTotals.totalUsd - totalPaidUsd) * exchangeRate)
+          )}) para completar el pago de contado.`
+        );
+        return;
+      }
+
+      if (autoAddedPayment && finalPayments.length > 0) {
+        setPayments(finalPayments);
+      }
+
+      const finalPendingUsd =
+        saleType === 'credit' ? round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd)) : 0;
+      const finalChangeUsd = round2(Math.max(0, totalPaidUsd - cartTotals.totalUsd));
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const receiptNumber = `P262-${String(sales.length + 1).padStart(4, '0')}`;
+
+      const newSale: Sale = {
+        id: `sale-${now.getTime()}`,
+        receiptNumber,
+        branchId: activeBranch.id,
+        branchName: activeBranch.name,
+        cashierId: activeCashier.id,
+        cashierName: activeCashier.name,
+        shiftId: activeShift?.id,
+        customerId: selectedCustomer?.id ?? 'generic-client',
+        customerName: selectedCustomer?.name ?? 'Cliente',
+        customerPhone: selectedCustomer?.phone,
+        saleType,
+        items: cart,
+        exchangeRate,
+        subtotalUsd: cartTotals.subtotalUsd,
+        taxRate: cartTotals.taxRate,
+        taxUsd: cartTotals.taxUsd,
+        totalUsd: cartTotals.totalUsd,
+        totalVes: cartTotals.totalVes,
+        paidUsd: totalPaidUsd,
+        pendingUsd: finalPendingUsd,
+        changeUsd: finalChangeUsd,
+        payments: finalPayments,
+        extraCharges: cartTotals.appliedExtraCharges.length > 0 ? cartTotals.appliedExtraCharges : undefined,
+        notes: orderNotes.trim() || undefined,
+        dueDate: saleType === 'credit' ? creditDueDate : undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        syncStatus: 'pending',
+      };
+
+      const queueItem = buildSyncQueueItem({
+        entityType: 'sale',
+        entityId: newSale.id,
+        operation: 'create',
+        summary: `Venta ${receiptNumber} (${saleType === 'cash' ? 'Contado' : 'Crédito'}) ${formatUsd(newSale.totalUsd)}`,
+        timestamp: nowIso,
+      });
+
+      primePosAudio(soundEnabled);
+
+      await db.transaction('rw', [db.sales, db.products, db.customers, db.syncQueue], async () => {
+        await db.sales.put(newSale);
+
+        for (const item of cart) {
+          const prod = await db.products.get(item.productId);
+          if (prod) {
+            const currentStock = prod.stockByBranch[activeBranch.id] ?? 0;
+            await db.products.update(prod.id, {
+              stockByBranch: {
+                ...prod.stockByBranch,
+                [activeBranch.id]: Math.max(0, roundQty(currentStock - item.quantity)),
+              },
+              updatedAt: nowIso,
+              syncStatus: 'pending',
+              syncedAt: undefined,
+            });
+          }
+        }
+
+        if (saleType === 'credit' && finalPendingUsd > 0 && selectedCustomer) {
+          await db.customers.update(selectedCustomer.id, {
+            balanceUsd: round2((selectedCustomer.balanceUsd || 0) + finalPendingUsd),
             updatedAt: nowIso,
             syncStatus: 'pending',
             syncedAt: undefined,
           });
         }
+
+        await db.syncQueue.put(queueItem);
+      });
+
+      playCashRegisterSound(soundEnabled);
+      if (finalPayments.length > 0) {
+        rememberPaymentMethod(finalPayments[finalPayments.length - 1].method);
       }
 
-      if (saleType === 'credit' && finalPendingUsd > 0 && selectedCustomer) {
-        await db.customers.update(selectedCustomer.id, {
-          balanceUsd: round2((selectedCustomer.balanceUsd || 0) + finalPendingUsd),
-          updatedAt: nowIso,
-          syncStatus: 'pending',
-          syncedAt: undefined,
-        });
+      await reloadAllData();
+      setCompletedSale(newSale);
+      setCart([]);
+      setOrderNotes('');
+      setPayments([]);
+      setSelectedCustomerId('');
+
+      if (navigator.onLine) {
+        void triggerSyncQueue('auto');
       }
-
-      await db.syncQueue.put(queueItem);
-    });
-
-    playCashRegisterSound(soundEnabled);
-    if (finalPayments.length > 0) {
-      rememberPaymentMethod(finalPayments[finalPayments.length - 1].method);
+    } finally {
+      isSubmittingSaleRef.current = false;
+      setIsSubmittingSale(false);
     }
-
-    await reloadAllData();
-    let finalSaleRecord = newSale;
-    if (navigator.onLine) {
-      const syncResult = await triggerSyncQueue('auto');
-      if (syncResult?.ok && syncResult.syncedAt) {
-        finalSaleRecord = {
-          ...newSale,
-          syncStatus: 'synced',
-          syncedAt: syncResult.syncedAt,
-        };
-      }
-    }
-
-    setCompletedSale(finalSaleRecord);
-    setCart([]);
-    setOrderNotes('');
-    setPayments([]);
-    setSelectedCustomerId('');
   };
 
   const handleCopyReceipt = async (sale: Sale) => {
@@ -5711,11 +5712,12 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    disabled={isSubmittingSale}
                     onClick={() => void handleConfirmSale()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:opacity-50 transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    {saleType === 'credit' ? 'Registrar crédito' : 'Confirmar venta'}
+                    {isSubmittingSale ? 'Procesando...' : (saleType === 'credit' ? 'Registrar crédito' : 'Confirmar venta')}
                   </button>
                 </div>
               </div>
