@@ -64,6 +64,7 @@ import { InternalUserOnboarding } from './components/InternalUserOnboarding';
 import { InventoryManager } from './components/InventoryManager';
 import { InventoryValuationPanel } from './components/InventoryValuationPanel';
 import { ReportsManager } from './components/ReportsManager';
+import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { CostingManager } from './components/CostingManager';
 import { ServicesManager } from './components/ServicesManager';
 import { CloudAuthScreen } from './components/CloudAuthScreen';
@@ -139,6 +140,7 @@ type WorkspaceTab =
   | 'priceChecker'
   | 'webCatalog'
   | 'reports'
+  | 'analytics'
   | 'costing'
   | 'services'
   | 'settings'
@@ -2256,7 +2258,7 @@ export default function App() {
     costUsd: number,
     priceUsd: number
   ) => {
-    if (!activeCashier || (!isAdmin && !permissions.manageCosting)) return;
+    if (!activeCashier || (!isAdmin && !permissions.manageCosting && !permissions.editInventory)) return;
     if (!Number.isFinite(costUsd) || costUsd < 0 || !Number.isFinite(priceUsd) || priceUsd <= 0) {
       return;
     }
@@ -4229,6 +4231,7 @@ export default function App() {
                   activeTab === 'valuation' ||
                   activeTab === 'inventory' ||
                   activeTab === 'reports' ||
+                  activeTab === 'analytics' ||
                   activeTab === 'costing' ||
                   activeTab === 'settings' ||
                   activeTab === 'subscriptions';
@@ -4358,6 +4361,26 @@ export default function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
+                    setActiveTab('services');
+                    setNavMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'services'
+                      ? 'bg-[#F7FEE7] text-[#3F6212]'
+                      : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Smartphone className="h-3.5 w-3.5 shrink-0" />
+                    <span>Servicios</span>
+                  </span>
+                  {activeTab === 'services' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
                     setActiveTab('customers');
                     setNavMenuOpen(false);
                   }}
@@ -4473,25 +4496,47 @@ export default function App() {
                 )}
 
                 {(isAdmin || permissions.viewReports) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setActiveTab('reports');
-                      setNavMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'reports'
-                        ? 'bg-[#F7FEE7] text-[#3F6212]'
-                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <BarChart3 className="h-3.5 w-3.5 shrink-0" />
-                      <span>Reportes</span>
-                    </span>
-                    {activeTab === 'reports' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('reports');
+                        setNavMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'reports'
+                          ? 'bg-[#F7FEE7] text-[#3F6212]'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Reportes</span>
+                      </span>
+                      {activeTab === 'reports' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('analytics');
+                        setNavMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'analytics'
+                          ? 'bg-[#F7FEE7] text-[#3F6212]'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Dashboard analítico</span>
+                      </span>
+                      {activeTab === 'analytics' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                    </button>
+                  </>
                 )}
 
                 {(isAdmin || permissions.manageCosting) && (
@@ -4523,27 +4568,7 @@ export default function App() {
               <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 Sistema
               </p>
-              <div className="space-y-0.5">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setActiveTab('services');
-                    setNavMenuOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'services'
-                      ? 'bg-[#F7FEE7] text-[#3F6212]'
-                      : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Smartphone className="h-3.5 w-3.5 shrink-0" />
-                    <span>Servicios</span>
-                  </span>
-                  {activeTab === 'services' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-                </button>
-
+               <div className="space-y-0.5">
                 {isAdmin && (
                   <button
                     type="button"
@@ -4983,6 +5008,7 @@ export default function App() {
             onUpdateProduct={handleUpdateProduct}
             onDeleteProduct={handleDeleteProduct}
             onOpenBranchSettings={isAdmin ? () => setActiveTab('settings') : undefined}
+            onUpdateProductPricing={handleUpdateProductPricing}
           />
         </div>
       )}
@@ -5001,6 +5027,23 @@ export default function App() {
             onSettleReceivable={handleSettleReceivable}
             onUpdateSale={handleUpdateSale}
             onDeleteSale={handleDeleteSale}
+          />
+        </div>
+      )}
+
+      {activeTab === 'analytics' && activeCashier && (isAdmin || permissions.viewReports) && (
+        <div className="flex-1 overflow-y-auto">
+          <AnalyticsDashboard
+            sales={visibleSales}
+            products={products}
+            customers={customers}
+            branches={branches}
+            shifts={shifts}
+            expenses={visibleExpenses}
+            exchangeRate={exchangeRate}
+            activeBranchId={activeBranchId}
+            isBranchLocked={isBranchLocked}
+            lockedBranchId={lockedBranchId ?? undefined}
           />
         </div>
       )}

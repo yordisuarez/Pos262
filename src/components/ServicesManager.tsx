@@ -63,6 +63,14 @@ interface ServicesManagerProps {
 
 const SERVICES_STORAGE_KEY = 'pos_service_records_v1';
 
+const getLocalDateString = (): string => {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const ServicesManager: React.FC<ServicesManagerProps> = ({
   branches,
   activeBranchId,
@@ -83,7 +91,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
   const [profitPercent, setProfitPercent] = useState<string>('20');
   const [manualChargeOverride, setManualChargeOverride] = useState<boolean>(false);
   const [rechargeReferences, setRechargeReferences] = useState<string[]>(['']);
-  const [rechargeDate, setRechargeDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [rechargeDate, setRechargeDate] = useState<string>(getLocalDateString);
   const [rechargeNotes, setRechargeNotes] = useState<string>('');
 
   // Form state for Avance de efectivo
@@ -91,7 +99,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
   const [advanceAmountInput, setAdvanceAmountInput] = useState<string>('');
   const [advanceFeeInput, setAdvanceFeeInput] = useState<string>('');
   const [advanceReferences, setAdvanceReferences] = useState<string[]>(['']);
-  const [advanceDate, setAdvanceDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [advanceDate, setAdvanceDate] = useState<string>(getLocalDateString);
   const [advanceNotes, setAdvanceNotes] = useState<string>('');
 
   const [serviceBranchId, setServiceBranchId] = useState<string>(activeBranchId);
@@ -204,7 +212,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
     if (rechargeBsNum <= 0 || chargeBsNum <= 0 || !rechargePhoneOrUid.trim()) return;
 
     const validRefs = rechargeReferences.map((r) => r.trim()).filter(Boolean);
-    const branch = branches.find((b) => b.id === serviceBranchId) || branches[0];
+    const branch = branches.find((b) => b.id === activeBranchId) || branches[0];
 
     const newRecord: ServiceRecord = {
       id: `srv-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -218,7 +226,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       chargeAmountBs: round2(chargeBsNum),
       profitBs: profitBsNum,
       references: validRefs,
-      date: rechargeDate || new Date().toISOString().slice(0, 10),
+      date: rechargeDate || getLocalDateString(),
       cashierId: activeCashier.id,
       cashierName: activeCashier.name,
       branchId: branch?.id || activeBranchId,
@@ -263,7 +271,7 @@ export const ServicesManager: React.FC<ServicesManagerProps> = ({
       chargeAmountBs: round2(advanceAmt + feeAmt),
       profitBs: profit,
       references: validRefs,
-      date: advanceDate || new Date().toISOString().slice(0, 10),
+      date: advanceDate || getLocalDateString(),
       cashierId: activeCashier.id,
       cashierName: activeCashier.name,
       branchId: branch?.id || activeBranchId,

@@ -332,7 +332,100 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
         </div>
       )}
 
-      {/* TOP SECTION: Active Customer Detail & Purchase History */}
+      {/* TOP SECTION: Listado de Clientes & Search / Actions */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-[#76B900]" />
+            <h3 className="text-sm font-bold text-slate-900">Listado de Clientes ({customers.length})</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCreating(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-[#76B900] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#65a30d] cursor-pointer shadow-xs self-start sm:self-auto"
+          >
+            <Plus className="h-4 w-4" />
+            Nuevo Cliente
+          </button>
+        </div>
+
+        {/* Search Bar */}
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar por nombre, cédula o teléfono..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-950 placeholder-slate-400 focus:border-[#76B900] focus:outline-none"
+          />
+        </div>
+
+        {/* Customer Cards Grid */}
+        {filteredCustomers.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500">
+            No se encontraron clientes registrados.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredCustomers.map((c) => {
+              const isSelected = selectedCustomer?.id === c.id;
+              const hasDebt = (c.balanceUsd || 0) > 0;
+              return (
+                <div
+                  key={c.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setSelectedCustomerId(c.id);
+                    setConfirmDeleteId(null);
+                    setErrorMsg('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      setSelectedCustomerId(c.id);
+                      setConfirmDeleteId(null);
+                      setErrorMsg('');
+                    }
+                  }}
+                  className={`w-full text-left rounded-xl p-3.5 transition-all cursor-pointer border outline-none ${
+                    isSelected
+                      ? 'border-[#76B900] bg-[#F7FEE7] text-slate-900 shadow-sm ring-1 ring-[#76B900]/30'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 truncate">{c.name}</span>
+                    <span className="text-[11px] text-slate-500 font-mono">{c.documentId || 'S/C'}</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+                    <span>{c.phone || 'Sin teléfono'}</span>
+                    <span className={`tabular-nums ${hasDebt ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
+                      Deuda: {formatUsd(c.balanceUsd || 0)}
+                    </span>
+                  </div>
+                  {hasDebt && (
+                    <div className="mt-2 flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenPaymentModal(c);
+                        }}
+                        className="rounded bg-[#76B900] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
+                      >
+                        Cobrar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* BOTTOM SECTION: Active Customer Detail & Purchase History */}
       {!selectedCustomer ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500 shadow-sm">
           <div className="space-y-2">
@@ -591,100 +684,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
         </div>
       )}
 
-      {/* BOTTOM SECTION: Full Customer List & Search / Actions */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-[#76B900]" />
-            <h3 className="text-sm font-bold text-slate-900">Listado de Clientes ({customers.length})</h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsCreating(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-[#76B900] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#65a30d] cursor-pointer shadow-xs self-start sm:self-auto"
-          >
-            <Plus className="h-4 w-4" />
-            Nuevo Cliente
-          </button>
-        </div>
 
-        {/* Search Bar */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Buscar por nombre, cédula o teléfono..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-950 placeholder-slate-400 focus:border-[#76B900] focus:outline-none"
-          />
-        </div>
-
-        {/* Customer Cards Grid */}
-        {filteredCustomers.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            No se encontraron clientes registrados.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {filteredCustomers.map((c) => {
-              const isSelected = selectedCustomer?.id === c.id;
-              const hasDebt = (c.balanceUsd || 0) > 0;
-              return (
-                <div
-                  key={c.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    setSelectedCustomerId(c.id);
-                    setConfirmDeleteId(null);
-                    setErrorMsg('');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      setSelectedCustomerId(c.id);
-                      setConfirmDeleteId(null);
-                      setErrorMsg('');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
-                  }}
-                  className={`w-full text-left rounded-xl p-3.5 transition-all cursor-pointer border outline-none ${
-                    isSelected
-                      ? 'border-[#76B900] bg-[#F7FEE7] text-slate-900 shadow-sm ring-1 ring-[#76B900]/30'
-                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 truncate">{c.name}</span>
-                    <span className="text-[11px] text-slate-500 font-mono">{c.documentId || 'S/C'}</span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>{c.phone || 'Sin teléfono'}</span>
-                    <span className={hasDebt ? 'text-amber-700 font-bold' : 'text-slate-400'}>
-                      Deuda: {formatUsd(c.balanceUsd || 0)}
-                    </span>
-                  </div>
-                  {hasDebt && (
-                    <div className="mt-2 flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenPaymentModal(c);
-                        }}
-                        className="rounded bg-[#76B900] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
-                      >
-                        Cobrar
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
 
       {/* Payment Modal ("Cobrar Deuda") */}
       {isPaymentModalOpen && paymentCustomer && (
