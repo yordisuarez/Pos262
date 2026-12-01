@@ -1,16 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Banknote,
   Calendar,
   CheckCircle2,
   Clock,
+  CreditCard,
   KeyRound,
   Lock,
   LogOut,
   PlayCircle,
   ShieldCheck,
   Trash2,
+  TrendingUp,
   UserCheck,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { Branch, Cashier, Sale, Shift } from '../types/pos';
@@ -616,10 +620,13 @@ export const ShiftManager: React.FC<ShiftManagerProps> = ({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 font-mono tabular-nums">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <p className="font-sans text-[11px] font-medium text-slate-500">Esperado en caja ($)</p>
-              <p className="mt-1 text-base font-bold text-slate-900">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 font-mono tabular-nums">
+            <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#84CC16] bg-slate-50/70 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-sans text-[11px] font-semibold text-slate-500">Esperado en caja ($)</p>
+                <Wallet className="h-4 w-4 text-[#76B900]" />
+              </div>
+              <p className="mt-1.5 text-base font-bold text-slate-900">
                 {formatUsd(activeShiftMetrics.expectedCashUsd)}
               </p>
               <p className="mt-0.5 font-sans text-[11px] text-slate-500">
@@ -627,9 +634,12 @@ export const ShiftManager: React.FC<ShiftManagerProps> = ({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <p className="font-sans text-[11px] font-medium text-slate-500">Esperado en caja (Bs)</p>
-              <p className="mt-1 text-base font-bold text-[#558B00]">
+            <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#558B00] bg-slate-50/70 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-sans text-[11px] font-semibold text-slate-500">Esperado en caja (Bs)</p>
+                <Banknote className="h-4 w-4 text-[#558B00]" />
+              </div>
+              <p className="mt-1.5 text-base font-bold text-[#558B00]">
                 {formatVes(activeShiftMetrics.expectedCashVes)}
               </p>
               <p className="mt-0.5 font-sans text-[11px] text-slate-500">
@@ -637,9 +647,12 @@ export const ShiftManager: React.FC<ShiftManagerProps> = ({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <p className="font-sans text-[11px] font-medium text-slate-500">Pagos digitales / banco</p>
-              <p className="mt-1 text-base font-bold text-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-sans text-[11px] font-semibold text-slate-500">Pagos digitales / banco</p>
+                <CreditCard className="h-4 w-4 text-slate-500" />
+              </div>
+              <p className="mt-1.5 text-base font-bold text-slate-900">
                 {formatUsd(activeShiftMetrics.digitalTotalUsd)}
               </p>
               <p className="mt-0.5 font-sans text-[11px] text-slate-500">
@@ -647,9 +660,12 @@ export const ShiftManager: React.FC<ShiftManagerProps> = ({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-              <p className="font-sans text-[11px] font-medium text-slate-500">Créditos otorgados</p>
-              <p className="mt-1 text-base font-bold text-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="font-sans text-[11px] font-semibold text-slate-500">Créditos otorgados</p>
+                <TrendingUp className="h-4 w-4 text-slate-500" />
+              </div>
+              <p className="mt-1.5 text-base font-bold text-slate-900">
                 {formatUsd(activeShiftMetrics.creditTotalUsd)}
               </p>
               <p className="mt-0.5 font-sans text-[11px] text-slate-500">

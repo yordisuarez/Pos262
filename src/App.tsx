@@ -480,7 +480,6 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [applyTax, setApplyTax] = useState<boolean>(false);
-  const [activeExtraCharges, setActiveExtraCharges] = useState<Record<string, boolean>>({});
   const [orderNotes, setOrderNotes] = useState<string>('');
   const [mobileCartOpen, setMobileCartOpen] = useState<boolean>(false);
   const [weightPrompt, setWeightPrompt] = useState<{
@@ -3277,36 +3276,20 @@ export default function App() {
     );
     const taxUsd = round2(taxableUsd * taxRate);
 
-    const extraChargesList = businessSettings.extraCharges || [];
-    const appliedExtraCharges = extraChargesList
-      .filter((c) => c.enabled && activeExtraCharges[c.id])
-      .map((c) => {
-        const amountUsd = round2(subtotalUsd * (c.ratePercent / 100));
-        return {
-          id: c.id,
-          name: c.name,
-          ratePercent: c.ratePercent,
-          amountUsd,
-        };
-      });
-    const totalExtraChargesUsd = round2(
-      appliedExtraCharges.reduce((sum, ec) => sum + ec.amountUsd, 0)
-    );
-
-    const totalUsd = round2(subtotalUsd + taxUsd + totalExtraChargesUsd);
+    const totalUsd = round2(subtotalUsd + taxUsd);
     const totalVes = round2(totalUsd * exchangeRate);
     const itemCount = roundQty(cart.reduce((sum, item) => sum + item.quantity, 0));
     return {
       subtotalUsd,
       taxRate,
       taxUsd,
-      appliedExtraCharges,
-      totalExtraChargesUsd,
+      appliedExtraCharges: [],
+      totalExtraChargesUsd: 0,
       totalUsd,
       totalVes,
       itemCount,
     };
-  }, [cart, applyTax, exchangeRate, businessSettings.extraCharges, activeExtraCharges]);
+  }, [cart, applyTax, exchangeRate]);
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3914,28 +3897,12 @@ export default function App() {
             />
             IVA 16%
           </label>
-          {businessSettings.extraCharges && businessSettings.extraCharges.filter(c => c.enabled).length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              {businessSettings.extraCharges.filter(c => c.enabled).map((ec) => (
-                <label key={ec.id} className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(activeExtraCharges[ec.id])}
-                    onChange={(e) => setActiveExtraCharges(prev => ({ ...prev, [ec.id]: e.target.checked }))}
-                    className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                  />
-                  <span>{ec.name} ({ec.ratePercent}%)</span>
-                </label>
-              ))}
-            </div>
-          )}
           {cart.length > 0 && (
             <button
               type="button"
               onClick={() => {
                 setCart([]);
                 setSelectedCustomerId('');
-                setActiveExtraCharges({});
               }}
               className="text-[11px] font-medium text-slate-500 hover:text-red-600 transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -3963,12 +3930,6 @@ export default function App() {
               <span className="font-medium text-slate-700">{formatPrimary(cartTotals.taxUsd)}</span>
             </div>
           )}
-          {cartTotals.appliedExtraCharges.map((ec) => (
-            <div key={ec.id} className="flex items-center justify-between">
-              <span>{ec.name} ({ec.ratePercent}%)</span>
-              <span className="font-medium text-slate-700">{formatPrimary(ec.amountUsd)}</span>
-            </div>
-          ))}
           <div
             ref={isDesktopAside ? desktopCartTargetRef : undefined}
             className="flex items-baseline justify-between border-t border-slate-200 px-0.5 pt-1.5 transition-shadow"
@@ -4384,228 +4345,252 @@ export default function App() {
           role="menu"
           aria-label="Menú de módulos"
           style={{ top: navMenuPos.top, left: navMenuPos.left }}
-          className="fixed z-50 w-56 max-w-[calc(100vw-16px)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+          className="fixed z-50 w-64 max-w-[calc(100vw-16px)] rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
         >
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setActiveTab('customers');
-                setNavMenuOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'customers'
-                  ? 'bg-[#F7FEE7] text-[#3F6212]'
-                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Users className="h-3.5 w-3.5 shrink-0" />
-                <span>Clientes</span>
-              </span>
-              {activeTab === 'customers' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setActiveTab('services');
-                setNavMenuOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'services'
-                  ? 'bg-[#F7FEE7] text-[#3F6212]'
-                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Smartphone className="h-3.5 w-3.5 shrink-0" />
-                <span>Servicios</span>
-              </span>
-              {activeTab === 'services' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-            </button>
-
-            {(isAdmin || permissions.viewInventory) && (
-              <>
+          <div className="space-y-3">
+            {/* Operación */}
+            <div>
+              <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Operación
+              </p>
+              <div className="space-y-0.5">
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setActiveTab('valuation');
+                    setActiveTab('customers');
                     setNavMenuOpen(false);
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'valuation'
+                    activeTab === 'customers'
                       ? 'bg-[#F7FEE7] text-[#3F6212]'
                       : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <TrendingUp className="h-3.5 w-3.5 shrink-0" />
-                    <span>Resumen financiero</span>
+                    <Users className="h-3.5 w-3.5 shrink-0" />
+                    <span>Clientes</span>
                   </span>
-                  {activeTab === 'valuation' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  {activeTab === 'customers' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
                 </button>
+
+                {(isAdmin || permissions.viewInventory) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('inventory');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'inventory'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Warehouse className="h-3.5 w-3.5 shrink-0" />
+                      <span>Inventario</span>
+                    </span>
+                    {activeTab === 'inventory' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  </button>
+                )}
 
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setActiveTab('inventory');
+                    setActiveTab('priceChecker');
                     setNavMenuOpen(false);
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'inventory'
+                    activeTab === 'priceChecker'
                       ? 'bg-[#F7FEE7] text-[#3F6212]'
                       : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Warehouse className="h-3.5 w-3.5 shrink-0" />
-                    <span>Inventario</span>
+                    <ScanBarcode className="h-3.5 w-3.5 shrink-0" />
+                    <span>Verificador de precios</span>
                   </span>
-                  {activeTab === 'inventory' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  {activeTab === 'priceChecker' && (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />
+                  )}
                 </button>
-              </>
-            )}
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setActiveTab('priceChecker');
-                setNavMenuOpen(false);
-              }}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'priceChecker'
-                  ? 'bg-[#F7FEE7] text-[#3F6212]'
-                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <ScanBarcode className="h-3.5 w-3.5 shrink-0" />
-                <span>Verificador de precios</span>
-              </span>
-              {activeTab === 'priceChecker' && (
-                <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />
-              )}
-            </button>
-
-            {isAdmin && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setActiveTab('webCatalog');
-                  setNavMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'webCatalog'
-                    ? 'bg-[#F7FEE7] text-[#3F6212]'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Store className="h-3.5 w-3.5 shrink-0" />
-                  <span>Catálogo Web</span>
-                </span>
-                {activeTab === 'webCatalog' && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />
+                {isAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('webCatalog');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'webCatalog'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Store className="h-3.5 w-3.5 shrink-0" />
+                      <span>Catálogo Web</span>
+                    </span>
+                    {activeTab === 'webCatalog' && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />
+                    )}
+                  </button>
                 )}
-              </button>
-            )}
+              </div>
+            </div>
 
-            {(isAdmin || permissions.viewReports) && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setActiveTab('reports');
-                  setNavMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'reports'
-                    ? 'bg-[#F7FEE7] text-[#3F6212]'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <BarChart3 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Reportes</span>
-                </span>
-                {activeTab === 'reports' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-              </button>
-            )}
-
-            {(isAdmin || permissions.manageCosting) && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setActiveTab('costing');
-                  setNavMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'costing'
-                    ? 'bg-[#F7FEE7] text-[#3F6212]'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Calculator className="h-3.5 w-3.5 shrink-0" />
-                  <span>Costos</span>
-                </span>
-                {activeTab === 'costing' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-              </button>
-            )}
-
-            {isAdmin && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setActiveTab('settings');
-                  setNavMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'settings'
-                    ? 'bg-[#F7FEE7] text-[#3F6212]'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Settings className="h-3.5 w-3.5 shrink-0" />
-                  <span>Configuración</span>
-                </span>
-                {activeTab === 'settings' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-              </button>
-            )}
-
-            {isSuperAdmin && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setActiveTab('subscriptions');
-                  setNavMenuOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  activeTab === 'subscriptions'
-                    ? 'bg-[#F7FEE7] text-[#3F6212]'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                  <span>Suscripciones</span>
-                </span>
-                {activeTab === 'subscriptions' && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />
+            {/* Finanzas */}
+            <div className="border-t border-slate-100 pt-2">
+              <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Finanzas
+              </p>
+              <div className="space-y-0.5">
+                {(isAdmin || permissions.viewInventory) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('valuation');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'valuation'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                      <span>Resumen financiero</span>
+                    </span>
+                    {activeTab === 'valuation' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  </button>
                 )}
-              </button>
-            )}
+
+                {(isAdmin || permissions.viewReports) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('reports');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'reports'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Reportes</span>
+                    </span>
+                    {activeTab === 'reports' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  </button>
+                )}
+
+                {(isAdmin || permissions.manageCosting) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('costing');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'costing'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Calculator className="h-3.5 w-3.5 shrink-0" />
+                      <span>Costos</span>
+                    </span>
+                    {activeTab === 'costing' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Sistema */}
+            <div className="border-t border-slate-100 pt-2">
+              <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Sistema
+              </p>
+              <div className="space-y-0.5">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActiveTab('services');
+                    setNavMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'services'
+                      ? 'bg-[#F7FEE7] text-[#3F6212]'
+                      : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Smartphone className="h-3.5 w-3.5 shrink-0" />
+                    <span>Servicios</span>
+                  </span>
+                  {activeTab === 'services' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                </button>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('settings');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'settings'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Settings className="h-3.5 w-3.5 shrink-0" />
+                      <span>Configuración</span>
+                    </span>
+                    {activeTab === 'settings' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  </button>
+                )}
+
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActiveTab('subscriptions');
+                      setNavMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTab === 'subscriptions'
+                        ? 'bg-[#F7FEE7] text-[#3F6212]'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                      <span>Suscripciones</span>
+                    </span>
+                    {activeTab === 'subscriptions' && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

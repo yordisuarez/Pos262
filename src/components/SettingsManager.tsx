@@ -302,36 +302,6 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   const [showOrderNote, setShowOrderNote] = useState<boolean>(businessSettings.showOrderNote !== false);
   const [showBranchName, setShowBranchName] = useState<boolean>(businessSettings.showBranchName !== false);
   const [showExchangeRateLine, setShowExchangeRateLine] = useState<boolean>(businessSettings.showExchangeRateLine !== false);
-  const [extraCharges, setExtraCharges] = useState<ExtraChargeOption[]>(
-    businessSettings.extraCharges || []
-  );
-  const [newEcName, setNewEcName] = useState<string>('');
-  const [newEcRate, setNewEcRate] = useState<string>('');
-
-  const persistExtraChargesChange = async (nextCharges: ExtraChargeOption[]) => {
-    setExtraCharges(nextCharges);
-    const parsedRate = parseFloat(exchangeRateInput.replace(',', '.'));
-    await onSaveBusinessSettings({
-      businessName: businessName.trim(),
-      rif: rif.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-      exchangeRate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1,
-      exchangeRateMode: rateMode,
-      exchangeRateUpdatedAt: businessSettings.exchangeRateUpdatedAt,
-      customHeader: customHeader.trim(),
-      customFooter: customFooter.trim(),
-      showCustomerInfo,
-      showItemLines,
-      showUsdReference,
-      showBsTotal,
-      showPaymentMethod,
-      showOrderNote,
-      showBranchName,
-      showExchangeRateLine,
-      extraCharges: nextCharges,
-    });
-  };
   const [exchangeRateInput, setExchangeRateInput] = useState<string>(
     businessSettings.exchangeRate.toFixed(2)
   );
@@ -339,19 +309,12 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
     businessSettings.exchangeRateMode || 'auto'
   );
   const [isRefreshingRate, setIsRefreshingRate] = useState<boolean>(false);
+  const [savingManualRate, setSavingManualRate] = useState<boolean>(false);
   const [rateStatusMessage, setRateStatusMessage] = useState<string>(
     businessSettings.exchangeRateMode === 'manual'
       ? 'Modo manual activo. Puedes editar la tasa libremente.'
       : 'Tasa automática vinculada con DolarAPI.'
   );
-  const [quickRateInput, setQuickRateInput] = useState<string>(
-    businessSettings.exchangeRate.toFixed(2)
-  );
-  const [savingQuickRate, setSavingQuickRate] = useState<boolean>(false);
-  const [quickRateFeedback, setQuickRateFeedback] = useState<{
-    type: 'ok' | 'err';
-    text: string;
-  } | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [signingOut, setSigningOut] = useState<boolean>(false);
   const [saveMessage, setSaveMessage] = useState<string>('');
@@ -437,10 +400,8 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
     setShowOrderNote(businessSettings.showOrderNote !== false);
     setShowBranchName(businessSettings.showBranchName !== false);
     setShowExchangeRateLine(businessSettings.showExchangeRateLine !== false);
-    setExtraCharges(businessSettings.extraCharges || []);
     const formattedRate = businessSettings.exchangeRate.toFixed(2);
     setExchangeRateInput(formattedRate);
-    setQuickRateInput(formattedRate);
   }, [businessSettings]);
 
   useEffect(() => {
@@ -486,7 +447,6 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
         showOrderNote,
         showBranchName,
         showExchangeRateLine,
-        extraCharges,
       });
       setSaveMessage(
         cloudUser && isOnline
@@ -495,34 +455,6 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
       );
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleSaveQuickRate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setQuickRateFeedback(null);
-    const parsedRate = parseFloat(quickRateInput.replace(',', '.'));
-    if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
-      setQuickRateFeedback({
-        type: 'err',
-        text: 'Ingresa una tasa de cambio válida mayor a 0.',
-      });
-      return;
-    }
-
-    const rounded = Math.round((parsedRate + Number.EPSILON) * 100) / 100;
-    setSavingQuickRate(true);
-    try {
-      await onSaveExchangeRate(rounded);
-      setQuickRateFeedback({
-        type: 'ok',
-        text:
-          cloudUser && isOnline
-            ? `Tasa actualizada a Bs ${rounded.toFixed(2)}/$ y sincronizada con Supabase.`
-            : `Tasa actualizada a Bs ${rounded.toFixed(2)}/$ localmente (se sincronizará al conectar).`,
-      });
-    } finally {
-      setSavingQuickRate(false);
     }
   };
 
@@ -855,100 +787,45 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
     <div className="mx-auto max-w-5xl space-y-5 p-4 lg:p-5">
       <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="min-w-0">
-              <label
-                htmlFor="settings-active-branch-select"
-                className="block text-xs font-bold text-slate-900"
+          <div className="w-full sm:max-w-xs min-w-0">
+            <label
+              htmlFor="settings-active-branch-select"
+              className="block text-xs font-bold text-slate-900"
+            >
+              Sucursal activa
+            </label>
+            <div className="relative mt-1.5 flex items-center">
+              {isBranchLocked ? (
+                <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <Building2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+              )}
+              <select
+                id="settings-active-branch-select"
+                aria-label="Seleccionar sucursal"
+                value={activeBranchId}
+                disabled={isBranchLocked}
+                title={
+                  isBranchLocked
+                    ? 'Sucursal fija asignada a este cajero'
+                    : 'Seleccionar sucursal activa'
+                }
+                onChange={(e) => onSelectBranch(e.target.value)}
+                className={`w-full truncate rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-xs font-medium focus:border-[#76B900] focus:bg-white focus:outline-none ${
+                  isBranchLocked
+                    ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
+                    : 'bg-slate-50 text-slate-900 cursor-pointer'
+                }`}
               >
-                Sucursal activa
-              </label>
-              <div className="relative mt-1.5 flex items-center">
-                {isBranchLocked ? (
-                  <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-                ) : (
-                  <Building2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-                )}
-                <select
-                  id="settings-active-branch-select"
-                  aria-label="Seleccionar sucursal"
-                  value={activeBranchId}
-                  disabled={isBranchLocked}
-                  title={
-                    isBranchLocked
-                      ? 'Sucursal fija asignada a este cajero'
-                      : 'Seleccionar sucursal activa'
-                  }
-                  onChange={(e) => onSelectBranch(e.target.value)}
-                  className={`w-full truncate rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-xs font-medium focus:border-[#76B900] focus:bg-white focus:outline-none ${
-                    isBranchLocked
-                      ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
-                      : 'bg-slate-50 text-slate-900 cursor-pointer'
-                  }`}
-                >
-                  {visibleBranches.map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name} ({branch.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
+                {visibleBranches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name} ({branch.code})
+                  </option>
+                ))}
+              </select>
             </div>
-
-            <form onSubmit={handleSaveQuickRate} className="min-w-0">
-              <label
-                htmlFor="settings-quick-exchange-rate"
-                className="block text-xs font-bold text-slate-900"
-              >
-                Tasa de cambio (Bs/$)
-              </label>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <div className="flex flex-1 items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 focus-within:border-[#76B900] focus-within:bg-white">
-                  <span className="mr-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">
-                    Bs/$
-                  </span>
-                  <input
-                    id="settings-quick-exchange-rate"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    aria-label="Tasa de cambio en Bolívares por Dólar"
-                    value={quickRateInput}
-                    onChange={(e) => {
-                      setQuickRateInput(e.target.value);
-                      setQuickRateFeedback(null);
-                    }}
-                    className="w-full bg-transparent text-right text-xs font-semibold tabular-nums text-[#558B00] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={savingQuickRate}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingQuickRate ? 'Guardando...' : 'Guardar tasa'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
-
-        {quickRateFeedback && (
-          <div
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium ${
-              quickRateFeedback.type === 'ok'
-                ? 'border-[#84CC16]/40 bg-[#F7FEE7] text-[#3F6212]'
-                : 'border-red-200 bg-red-50 text-red-700'
-            }`}
-          >
-            {quickRateFeedback.type === 'ok' && (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
-            )}
-            <span>{quickRateFeedback.text}</span>
-          </div>
-        )}
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
@@ -2071,6 +1948,31 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
                 />
               </div>
 
+              {rateMode === 'manual' && (
+                <div className="sm:self-end">
+                  <button
+                    type="button"
+                    disabled={savingManualRate}
+                    onClick={async () => {
+                      const parsed = parseFloat(exchangeRateInput.replace(',', '.'));
+                      if (!Number.isFinite(parsed) || parsed <= 0) {
+                        setRateStatusMessage('Ingresa una tasa manual válida mayor a 0.');
+                        return;
+                      }
+                      const rounded = Math.round((parsed + Number.EPSILON) * 100) / 100;
+                      setSavingManualRate(true);
+                      await onSaveExchangeRate(rounded);
+                      setSavingManualRate(false);
+                      setRateStatusMessage(`Tasa manual guardada correctamente a Bs ${rounded.toFixed(2)}/$.`);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{savingManualRate ? 'Guardando...' : 'Guardar tasa'}</span>
+                  </button>
+                </div>
+              )}
+
               {rateMode === 'auto' && (
                 <div className="sm:self-end">
                   <button
@@ -2120,104 +2022,6 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
               placeholder="Av. Bolívar, Edif. Comercial Local 4"
               className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
             />
-          </div>
-
-          {/* Extra Charges Manager Section */}
-          <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-[#76B900]" />
-              <div>
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Gestión de Cargos Extras</h3>
-                <p className="text-[11px] text-slate-500">
-                  Crea, edita o elimina recargos y cargos adicionales (ej. Recargo por Crédito, ITF 3%) para aplicarlos en el carrito
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input
-                  type="text"
-                  placeholder="Nombre del cargo (ej. ITF 3%, Recargo)"
-                  value={newEcName}
-                  onChange={(e) => setNewEcName(e.target.value)}
-                  className="sm:col-span-7 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="Porcentaje (%)"
-                  value={newEcRate}
-                  onChange={(e) => setNewEcRate(e.target.value)}
-                  className="sm:col-span-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = newEcName.trim();
-                    const rate = parseFloat(newEcRate.replace(',', '.'));
-                    if (!name || !Number.isFinite(rate) || rate < 0) return;
-                    const next = [
-                      ...extraCharges,
-                      { id: `ec-${Date.now()}`, name, ratePercent: round2(rate), enabled: true },
-                    ];
-                    setNewEcName('');
-                    setNewEcRate('');
-                    void persistExtraChargesChange(next);
-                  }}
-                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Agregar
-                </button>
-              </div>
-
-              {extraCharges.length === 0 ? (
-                <p className="py-2 text-center text-xs text-slate-500">
-                  No hay cargos extras configurados.
-                </p>
-              ) : (
-                <div className="space-y-2 pt-1">
-                  {extraCharges.map((ec) => (
-                    <div
-                      key={ec.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={ec.enabled}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            const next = extraCharges.map((item) =>
-                              item.id === ec.id ? { ...item, enabled: checked } : item
-                            );
-                            void persistExtraChargesChange(next);
-                          }}
-                          className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                        />
-                        <span className="font-semibold text-slate-900 truncate">
-                          {ec.name} ({ec.ratePercent}%)
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = extraCharges.filter((item) => item.id !== ec.id);
-                            void persistExtraChargesChange(next);
-                          }}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
 
           <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">
