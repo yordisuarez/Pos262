@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cloud,
   CloudOff,
+  CreditCard,
   Database,
   Eye,
   EyeOff,
@@ -41,6 +42,7 @@ import type {
   SubscriptionState,
 } from '../types/pos';
 import type { PendingSyncSummary } from '../services/syncQueue';
+import { DEFAULT_ENABLED_PAYMENT_METHODS } from '../db/posDb';
 import { buildSubscriptionRenewalWhatsAppUrl } from '../services/subscription';
 import {
   CASHIER_PERMISSION_ITEMS,
@@ -95,6 +97,7 @@ interface SettingsManagerProps {
     showBranchName?: boolean;
     showExchangeRateLine?: boolean;
     extraCharges?: ExtraChargeOption[];
+    enabledPaymentMethods?: Record<string, boolean>;
   }) => Promise<void>;
   onRefreshAutoRate?: () => Promise<{ rate: number; updatedAt?: string } | null>;
   onSaveExchangeRate: (exchangeRate: number) => Promise<void>;
@@ -302,6 +305,50 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   const [showOrderNote, setShowOrderNote] = useState<boolean>(businessSettings.showOrderNote !== false);
   const [showBranchName, setShowBranchName] = useState<boolean>(businessSettings.showBranchName !== false);
   const [showExchangeRateLine, setShowExchangeRateLine] = useState<boolean>(businessSettings.showExchangeRateLine !== false);
+  const [enabledPaymentMethods, setEnabledPaymentMethods] = useState<Record<string, boolean>>(() => ({
+    ...DEFAULT_ENABLED_PAYMENT_METHODS,
+    ...(businessSettings.enabledPaymentMethods || {}),
+  }));
+
+  const handleTogglePaymentMethod = async (key: string) => {
+    const currentVal = enabledPaymentMethods[key] ?? DEFAULT_ENABLED_PAYMENT_METHODS[key] ?? false;
+    const nextVal = !currentVal;
+
+    const nextMap = {
+      ...DEFAULT_ENABLED_PAYMENT_METHODS,
+      ...enabledPaymentMethods,
+      [key]: nextVal,
+    };
+
+    const activeCount = Object.values(nextMap).filter(Boolean).length;
+    if (activeCount === 0) {
+      return;
+    }
+
+    setEnabledPaymentMethods(nextMap);
+
+    await onSaveBusinessSettings({
+      businessName,
+      rif,
+      phone,
+      address,
+      exchangeRate: parseFloat(exchangeRateInput.replace(',', '.')) || businessSettings.exchangeRate,
+      exchangeRateMode: rateMode,
+      exchangeRateUpdatedAt: businessSettings.exchangeRateUpdatedAt,
+      customHeader,
+      customFooter,
+      showCustomerInfo,
+      showItemLines,
+      showUsdReference,
+      showBsTotal,
+      showPaymentMethod,
+      showOrderNote,
+      showBranchName,
+      showExchangeRateLine,
+      extraCharges: businessSettings.extraCharges || [],
+      enabledPaymentMethods: nextMap,
+    });
+  };
   const [exchangeRateInput, setExchangeRateInput] = useState<string>(
     businessSettings.exchangeRate.toFixed(2)
   );
@@ -402,6 +449,12 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
     setShowExchangeRateLine(businessSettings.showExchangeRateLine !== false);
     const formattedRate = businessSettings.exchangeRate.toFixed(2);
     setExchangeRateInput(formattedRate);
+    if (businessSettings.enabledPaymentMethods) {
+      setEnabledPaymentMethods({
+        ...DEFAULT_ENABLED_PAYMENT_METHODS,
+        ...businessSettings.enabledPaymentMethods,
+      });
+    }
   }, [businessSettings]);
 
   useEffect(() => {
@@ -447,6 +500,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
         showOrderNote,
         showBranchName,
         showExchangeRateLine,
+        enabledPaymentMethods,
       });
       setSaveMessage(
         cloudUser && isOnline
@@ -2187,6 +2241,50 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
                   {customFooter && <p className="text-center font-semibold text-slate-900">{customFooter}</p>}
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">
+            <div className="flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-[#76B900]" />
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Métodos de Pago Habilitados (Auto-Guardado)</h3>
+                <p className="text-[11px] text-slate-500">
+                  Activa o desactiva los métodos de pago disponibles en la pantalla de cobro del POS en tiempo real
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {[
+                { key: 'efectivoBs', label: 'Efectivo Bolívares (Bs)', desc: 'Efectivo moneda nacional' },
+                { key: 'efectivoDivisa', label: 'Efectivo Divisa ($)', desc: 'Efectivo moneda extranjera' },
+                { key: 'pagoMovil', label: 'Pago Móvil', desc: 'Transferencia móvil instantánea' },
+                { key: 'biopago', label: 'Biopago', desc: 'Sistema biométrico de pago' },
+                { key: 'puntoDeVenta', label: 'Punto de Venta (POS)', desc: 'Terminal bancario de tarjeta' },
+                { key: 'binanceUsdt', label: 'Binance (USDT)', desc: 'Criptomonedas estables' },
+                { key: 'casheaManual', label: 'Cashea Manual', desc: 'Financiamiento por cuotas offline' },
+                { key: 'credit', label: 'Crédito / Fiado', desc: 'Ventas a cobrar con saldo pendiente' },
+              ].map((item) => {
+                const isEnabled = enabledPaymentMethods[item.key] ?? DEFAULT_ENABLED_PAYMENT_METHODS[item.key] ?? false;
+                return (
+                  <label
+                    key={item.key}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 hover:border-slate-300 transition-colors cursor-pointer select-none shadow-2xs"
+                  >
+                    <div className="space-y-0.5">
+                      <span className="text-xs font-bold text-slate-900">{item.label}</span>
+                      <p className="text-[10px] text-slate-500">{item.desc}</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={isEnabled}
+                      onChange={() => handleTogglePaymentMethod(item.key)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#76B900] cursor-pointer"
+                    />
+                  </label>
+                );
+              })}
             </div>
           </div>
 

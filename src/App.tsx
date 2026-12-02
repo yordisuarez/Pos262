@@ -45,6 +45,7 @@ import type { User } from '@supabase/supabase-js';
 import {
   CLEAN_PRIMARY_BRANCH,
   DEFAULT_BUSINESS_SETTINGS,
+  DEFAULT_ENABLED_PAYMENT_METHODS,
   db,
   getLocalBusinessSettings,
   isolateLocalDatabaseForUser,
@@ -169,7 +170,7 @@ const PAYMENT_METHODS: Array<{
 const getInitialLastPaymentMethod = (): PaymentMethod => {
   try {
     const saved = localStorage.getItem(LAST_PAYMENT_METHOD_STORAGE_KEY);
-    if (saved && PAYMENT_METHODS.some((pm) => pm.method === saved)) {
+    if (saved && PAYMENT_METHODS.some((pm) => pm.method === saved) && saved !== 'Cashea manual') {
       return saved as PaymentMethod;
     }
   } catch {
@@ -229,7 +230,17 @@ function buildWhatsAppReceiptText(sale: Sale, business?: BusinessSettings): stri
   if (business?.showCustomerInfo !== false) {
     lines.push(`Cliente: ${formatCustomerName(sale.customerName)}`);
   }
-  lines.push(`Modalidad: ${sale.saleType === 'cash' ? 'Contado' : 'Crédito'}`);
+  const isCasheaManualReceipt = sale.payments?.some((p) => p.method === 'Cashea manual');
+  const modalidadLabel = isCasheaManualReceipt
+    ? sale.pendingUsd > 0
+      ? 'Cashea manual (Crédito / Cuotas)'
+      : 'Cashea manual (Pagado inicial)'
+    : sale.saleType === 'cash'
+    ? 'Contado'
+    : sale.pendingUsd > 0
+    ? 'Crédito / Pago Parcial'
+    : 'Crédito';
+  lines.push(`Modalidad: ${modalidadLabel}`);
   if (business?.showExchangeRateLine !== false) {
     lines.push(`Tasa aplicada: Bs ${sale.exchangeRate.toFixed(2)} / $`);
   }
@@ -1238,6 +1249,7 @@ export default function App() {
     showOrderNote?: boolean;
     showBranchName?: boolean;
     showExchangeRateLine?: boolean;
+    enabledPaymentMethods?: Record<string, boolean>;
   }) => {
     if (!isAdminUser(activeCashier)) return;
     const cleanBusinessName = next.businessName.trim().slice(0, 120);
@@ -1263,6 +1275,7 @@ export default function App() {
       showOrderNote: next.showOrderNote !== false,
       showBranchName: next.showBranchName !== false,
       showExchangeRateLine: next.showExchangeRateLine !== false,
+      enabledPaymentMethods: next.enabledPaymentMethods || businessSettings.enabledPaymentMethods || DEFAULT_ENABLED_PAYMENT_METHODS,
       updatedAt: nowIso,
       syncStatus: 'pending',
     };
@@ -1659,18 +1672,18 @@ export default function App() {
     const paidUsd = Math.max(0, Math.min(cartTotals.totalUsd, parseFloat(casheaManualPaidInput.replace(',', '.')) || 0));
     const pendingUsd = round2(cartTotals.totalUsd - paidUsd);
 
-    setPayments([
-      {
-        method: 'Cashea manual',
-        amountUsd: paidUsd,
-        amountVes: round2(paidUsd * exchangeRate),
-        reference: casheaManualRef.trim() || undefined,
-      },
-    ]);
-    setSaleType(pendingUsd > 0 ? 'credit' : 'cash');
+    const manualPaymentEntry: SalePayment = {
+      method: 'Cashea manual',
+      amountUsd: paidUsd,
+      amountVes: round2(paidUsd * exchangeRate),
+      reference: casheaManualRef.trim() || undefined,
+    };
+
+    setPayments([manualPaymentEntry]);
+    setSaleType('credit');
     setCreditDueDate(casheaDueDate);
 
-    await handleConfirmSale();
+    await handleConfirmSale([manualPaymentEntry], 'credit', casheaDueDate);
   };
 
   useEffect(() => {
@@ -3468,10 +3481,39 @@ export default function App() {
     }
   };
 
+  const enabledPaymentMethodsMap = useMemo(() => {
+    return {
+      ...DEFAULT_ENABLED_PAYMENT_METHODS,
+      ...(businessSettings.enabledPaymentMethods || {}),
+    };
+  }, [businessSettings.enabledPaymentMethods]);
+
+  const activePaymentMethods = useMemo(() => {
+    return PAYMENT_METHODS.filter((pm) => {
+      if (pm.method === 'Efectivo Bs') return enabledPaymentMethodsMap.efectivoBs !== false;
+      if (pm.method === 'Efectivo Divisa $') return enabledPaymentMethodsMap.efectivoDivisa !== false;
+      if (pm.method === 'Pago Móvil') return enabledPaymentMethodsMap.pagoMovil !== false;
+      if (pm.method === 'Biopago') return enabledPaymentMethodsMap.biopago !== false;
+      if (pm.method === 'Punto de Venta') return enabledPaymentMethodsMap.puntoDeVenta === true;
+      if (pm.method === 'Binance USDT') return enabledPaymentMethodsMap.binanceUsdt === true;
+      if (pm.method === 'Cashea') return enableCasheaApi && enabledPaymentMethodsMap.casheaApi === true;
+      if (pm.method === 'Cashea manual') return enabledPaymentMethodsMap.casheaManual === true;
+      return true;
+    });
+  }, [enabledPaymentMethodsMap]);
+
+  const isCreditMethodEnabled = enabledPaymentMethodsMap.credit === true;
+
+  useEffect(() => {
+    if (activePaymentMethods.length > 0 && !activePaymentMethods.some((pm) => pm.method === selectedMethod)) {
+      setSelectedMethod(activePaymentMethods[0].method);
+    }
+  }, [activePaymentMethods, selectedMethod]);
+
   // Checkout helpers
   const activeMethodConfig = useMemo(
-    () => PAYMENT_METHODS.find((m) => m.method === selectedMethod) || PAYMENT_METHODS[0],
-    [selectedMethod]
+    () => activePaymentMethods.find((m) => m.method === selectedMethod) || activePaymentMethods[0] || PAYMENT_METHODS[0],
+    [selectedMethod, activePaymentMethods]
   );
 
   const paidTotalUsd = useMemo(
@@ -3517,7 +3559,21 @@ export default function App() {
     setPaymentReference('');
     setCheckoutError('');
     setShowCheckoutNewCustomer(false);
-    const defaultMethod: PaymentMethod = lastPaymentMethod || 'Efectivo Bs';
+
+    let defaultMethod: PaymentMethod = 'Efectivo Bs';
+    if (activePaymentMethods.some((pm) => pm.method === 'Efectivo Bs')) {
+      defaultMethod = 'Efectivo Bs';
+    } else if (activePaymentMethods.some((pm) => pm.method === 'Efectivo Divisa $')) {
+      defaultMethod = 'Efectivo Divisa $';
+    } else {
+      const nonCashea = activePaymentMethods.find((pm) => pm.method !== 'Cashea manual' && pm.method !== 'Cashea');
+      if (nonCashea) {
+        defaultMethod = nonCashea.method;
+      } else if (activePaymentMethods.length > 0) {
+        defaultMethod = activePaymentMethods[0].method;
+      }
+    }
+
     setSelectedMethod(defaultMethod);
     prefillPaymentInput(defaultMethod, cartTotals.totalUsd);
     setCheckoutOpen(true);
@@ -3581,19 +3637,26 @@ export default function App() {
     }
   };
 
-  const handleConfirmSale = async () => {
+  const handleConfirmSale = async (
+    overridePayments?: SalePayment[],
+    overrideSaleType?: SaleType,
+    overrideDueDate?: string
+  ) => {
     if (isSubmittingSaleRef.current || !activeBranch || !activeCashier || cart.length === 0) return;
     isSubmittingSaleRef.current = true;
     setIsSubmittingSale(true);
     setCheckoutError('');
 
     try {
-      if (saleType === 'credit' && !permissions.allowCreditSales) {
+      const activeSaleType = overrideSaleType || saleType;
+      const activeDueDate = overrideDueDate || creditDueDate;
+
+      if (activeSaleType === 'credit' && !permissions.allowCreditSales) {
         setCheckoutError('Tu usuario no tiene permiso para registrar ventas a crédito.');
         return;
       }
 
-      if (saleType === 'credit' && !selectedCustomer) {
+      if (activeSaleType === 'credit' && !selectedCustomer) {
         setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
         return;
       }
@@ -3602,8 +3665,8 @@ export default function App() {
       // For "Efectivo Bs", also fall back to the full Bs total if Monto (Bs) is empty/zero.
       // For Credit sales, ONLY count explicit initial deposits added via "+ Agregar"
       // so 0 added payments always sends 100% of the sale to Accounts Receivable.
-      let finalPayments = [...payments];
-      const autoAddedPayment = saleType === 'cash' && finalPayments.length === 0;
+      let finalPayments = overridePayments && overridePayments.length > 0 ? overridePayments : [...payments];
+      const autoAddedPayment = activeSaleType === 'cash' && finalPayments.length === 0;
       if (autoAddedPayment) {
         const quickEntry = buildPaymentEntryFromInput();
         if (quickEntry) {
@@ -3629,21 +3692,35 @@ export default function App() {
 
       const totalPaidUsd = round2(finalPayments.reduce((sum, p) => sum + p.amountUsd, 0));
 
-      if (saleType === 'cash' && totalPaidUsd + 0.01 < cartTotals.totalUsd) {
-        setCheckoutError(
-          `Faltan ${formatUsd(round2(cartTotals.totalUsd - totalPaidUsd))} (${formatVes(
-            round2((cartTotals.totalUsd - totalPaidUsd) * exchangeRate)
-          )}) para completar el pago de contado.`
-        );
-        return;
+      let effectiveSaleType = activeSaleType;
+      let finalPendingUsd = 0;
+
+      const isCasheaManualCheckout = finalPayments.some((p) => p.method === 'Cashea manual');
+      if (isCasheaManualCheckout) {
+        effectiveSaleType = 'credit';
+      }
+
+      if (totalPaidUsd + 0.01 < cartTotals.totalUsd || isCasheaManualCheckout) {
+        effectiveSaleType = 'credit';
+        if (!selectedCustomer) {
+          setCheckoutError(
+            'Las ventas con Cashea manual o pagos parciales requieren seleccionar o crear un cliente registrado.'
+          );
+          return;
+        }
+        finalPendingUsd = round2(cartTotals.totalUsd - totalPaidUsd);
+      } else if (activeSaleType === 'credit') {
+        if (!selectedCustomer) {
+          setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
+          return;
+        }
+        finalPendingUsd = round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd));
       }
 
       if (autoAddedPayment && finalPayments.length > 0) {
         setPayments(finalPayments);
       }
 
-      const finalPendingUsd =
-        saleType === 'credit' ? round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd)) : 0;
       const finalChangeUsd = round2(Math.max(0, totalPaidUsd - cartTotals.totalUsd));
 
       const now = new Date();
@@ -3661,7 +3738,7 @@ export default function App() {
         customerId: selectedCustomer?.id ?? 'generic-client',
         customerName: selectedCustomer?.name ?? 'Cliente',
         customerPhone: selectedCustomer?.phone,
-        saleType,
+        saleType: effectiveSaleType,
         items: cart,
         exchangeRate,
         subtotalUsd: cartTotals.subtotalUsd,
@@ -3675,7 +3752,7 @@ export default function App() {
         payments: finalPayments,
         extraCharges: cartTotals.appliedExtraCharges.length > 0 ? cartTotals.appliedExtraCharges : undefined,
         notes: orderNotes.trim() || undefined,
-        dueDate: saleType === 'credit' ? creditDueDate : undefined,
+        dueDate: effectiveSaleType === 'credit' ? activeDueDate : undefined,
         createdAt: nowIso,
         updatedAt: nowIso,
         syncStatus: 'pending',
@@ -3685,7 +3762,7 @@ export default function App() {
         entityType: 'sale',
         entityId: newSale.id,
         operation: 'create',
-        summary: `Venta ${receiptNumber} (${saleType === 'cash' ? 'Contado' : 'Crédito'}) ${formatUsd(newSale.totalUsd)}`,
+        summary: `Venta ${receiptNumber} (${effectiveSaleType === 'cash' ? 'Contado' : 'Crédito'}) ${formatUsd(newSale.totalUsd)}`,
         timestamp: nowIso,
       });
 
@@ -3710,7 +3787,7 @@ export default function App() {
           }
         }
 
-        if (saleType === 'credit' && finalPendingUsd > 0 && selectedCustomer) {
+        if (effectiveSaleType === 'credit' && finalPendingUsd > 0 && selectedCustomer) {
           await db.customers.update(selectedCustomer.id, {
             balanceUsd: round2((selectedCustomer.balanceUsd || 0) + finalPendingUsd),
             updatedAt: nowIso,
@@ -5398,6 +5475,10 @@ export default function App() {
                       <p className="mt-0.5 text-xs text-slate-600">
                         {completedSale.saleType === 'cash'
                           ? 'Venta de Contado · Cobrada'
+                          : completedSale.payments?.some((p) => p.method === 'Cashea manual')
+                          ? completedSale.pendingUsd > 0
+                            ? `Cashea manual · Pendiente ${formatUsd(completedSale.pendingUsd)}${completedSale.dueDate ? ` · Venc. ${completedSale.dueDate}` : ''}`
+                            : 'Cashea manual · Pagada'
                           : completedSale.pendingUsd > 0
                           ? `Crédito · Pendiente ${formatUsd(completedSale.pendingUsd)}`
                           : 'Crédito · Cobrada'}
@@ -5490,7 +5571,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {permissions.allowCreditSales ? (
+                {isCreditMethodEnabled && permissions.allowCreditSales ? (
                   <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                     <button
                       type="button"
@@ -5529,7 +5610,7 @@ export default function App() {
                     <span className="font-semibold text-slate-900">Modalidad: Contado</span>
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
                       <Lock className="h-3 w-3" />
-                      Crédito restringido
+                      {!isCreditMethodEnabled ? 'Crédito deshabilitado en configuración' : 'Crédito restringido'}
                     </span>
                   </div>
                 )}
@@ -5626,7 +5707,7 @@ export default function App() {
                     Método de pago {saleType === 'credit' ? '(opcional abono inicial)' : ''}
                   </p>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                    {PAYMENT_METHODS.map((pm) => {
+                    {activePaymentMethods.map((pm) => {
                       const active = selectedMethod === pm.method;
                       const Icon =
                         pm.method === 'Pago Móvil'
@@ -6088,6 +6169,10 @@ export default function App() {
                           {sale.branchName} · {sale.cashierName} ·{' '}
                           {sale.saleType === 'cash'
                             ? 'Contado'
+                            : sale.payments?.some((p) => p.method === 'Cashea manual')
+                            ? sale.pendingUsd > 0
+                              ? `Cashea manual (Pend. ${formatUsd(sale.pendingUsd)}${sale.dueDate ? ` · Venc. ${sale.dueDate}` : ''})`
+                              : 'Cashea manual (Cobrada)'
                             : sale.pendingUsd > 0
                             ? `Crédito (Pend. ${formatUsd(sale.pendingUsd)})`
                             : 'Crédito (Cobrada)'}{' '}

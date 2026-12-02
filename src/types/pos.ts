@@ -50,6 +50,7 @@ export interface BusinessSettings {
   showBranchName?: boolean;
   showExchangeRateLine?: boolean;
   extraCharges?: ExtraChargeOption[];
+  enabledPaymentMethods?: Record<string, boolean>;
   updatedAt: string;
   syncStatus: SyncStatus;
   syncedAt?: string;
