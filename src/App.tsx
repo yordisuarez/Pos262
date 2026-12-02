@@ -45,7 +45,6 @@ import type { User } from '@supabase/supabase-js';
 import {
   CLEAN_PRIMARY_BRANCH,
   DEFAULT_BUSINESS_SETTINGS,
-  DEFAULT_ENABLED_PAYMENT_METHODS,
   db,
   getLocalBusinessSettings,
   isolateLocalDatabaseForUser,
@@ -150,8 +149,6 @@ type WorkspaceTab =
 const RATE_STORAGE_KEY = 'pos_262_exchange_rate';
 const LAST_PAYMENT_METHOD_STORAGE_KEY = 'pos_262_last_payment_method';
 
-const enableCasheaApi = false;
-
 const PAYMENT_METHODS: Array<{
   method: PaymentMethod;
   currency: CurrencyMode;
@@ -164,13 +161,12 @@ const PAYMENT_METHODS: Array<{
   { method: 'Efectivo Divisa $', currency: 'USD', requiresRef: false },
   { method: 'Binance USDT', currency: 'USD', requiresRef: true },
   { method: 'Cashea', currency: 'USD', requiresRef: false },
-  { method: 'Cashea manual', currency: 'USD', requiresRef: false },
 ];
 
 const getInitialLastPaymentMethod = (): PaymentMethod => {
   try {
     const saved = localStorage.getItem(LAST_PAYMENT_METHOD_STORAGE_KEY);
-    if (saved && PAYMENT_METHODS.some((pm) => pm.method === saved) && saved !== 'Cashea manual') {
+    if (saved && PAYMENT_METHODS.some((pm) => pm.method === saved)) {
       return saved as PaymentMethod;
     }
   } catch {
@@ -230,17 +226,7 @@ function buildWhatsAppReceiptText(sale: Sale, business?: BusinessSettings): stri
   if (business?.showCustomerInfo !== false) {
     lines.push(`Cliente: ${formatCustomerName(sale.customerName)}`);
   }
-  const isCasheaManualReceipt = sale.payments?.some((p) => p.method === 'Cashea manual');
-  const modalidadLabel = isCasheaManualReceipt
-    ? sale.pendingUsd > 0
-      ? 'Cashea manual (Crédito / Cuotas)'
-      : 'Cashea manual (Pagado inicial)'
-    : sale.saleType === 'cash'
-    ? 'Contado'
-    : sale.pendingUsd > 0
-    ? 'Crédito / Pago Parcial'
-    : 'Crédito';
-  lines.push(`Modalidad: ${modalidadLabel}`);
+  lines.push(`Modalidad: ${sale.saleType === 'cash' ? 'Contado' : 'Crédito'}`);
   if (business?.showExchangeRateLine !== false) {
     lines.push(`Tasa aplicada: Bs ${sale.exchangeRate.toFixed(2)} / $`);
   }
@@ -624,19 +610,6 @@ export default function App() {
   const [copiedReceiptId, setCopiedReceiptId] = useState<string | null>(null);
   const [isSubmittingSale, setIsSubmittingSale] = useState<boolean>(false);
   const isSubmittingSaleRef = useRef<boolean>(false);
-  const [casheaManualPaidInput, setCasheaManualPaidInput] = useState<string>('');
-  const [casheaTimeframeDays, setCasheaTimeframeDays] = useState<number>(30);
-  const [casheaDueDate, setCasheaDueDate] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return d.toISOString().slice(0, 10);
-  });
-  const [casheaManualRef, setCasheaManualRef] = useState<string>('');
-  const [casheaNewCustomerName, setCasheaNewCustomerName] = useState<string>('');
-  const [casheaNewCustomerDoc, setCasheaNewCustomerDoc] = useState<string>('');
-  const [casheaNewCustomerPhone, setCasheaNewCustomerPhone] = useState<string>('');
-
-
 
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [historyTab, setHistoryTab] = useState<'queue' | 'sales'>('queue');
@@ -1249,7 +1222,6 @@ export default function App() {
     showOrderNote?: boolean;
     showBranchName?: boolean;
     showExchangeRateLine?: boolean;
-    enabledPaymentMethods?: Record<string, boolean>;
   }) => {
     if (!isAdminUser(activeCashier)) return;
     const cleanBusinessName = next.businessName.trim().slice(0, 120);
@@ -1275,7 +1247,6 @@ export default function App() {
       showOrderNote: next.showOrderNote !== false,
       showBranchName: next.showBranchName !== false,
       showExchangeRateLine: next.showExchangeRateLine !== false,
-      enabledPaymentMethods: next.enabledPaymentMethods || businessSettings.enabledPaymentMethods || DEFAULT_ENABLED_PAYMENT_METHODS,
       updatedAt: nowIso,
       syncStatus: 'pending',
     };
@@ -1570,10 +1541,6 @@ export default function App() {
   };
 
   const handleInitiateCasheaCheckout = async () => {
-    if (!enableCasheaApi) {
-      setCheckoutError('La API de Cashea está desactivada (enableCasheaApi = false). Por favor utiliza la opción "Cashea manual".');
-      return;
-    }
     if (!selectedCustomer || !selectedCustomer.documentId?.trim()) {
       setCheckoutError('Selecciona un cliente válido con Cédula / RIF para procesar con Cashea.');
       return;
@@ -1638,52 +1605,6 @@ export default function App() {
     } catch (e: any) {
       setCheckoutError('No se pudo conectar con el servicio de Cashea. Verifica la configuración o intenta con otro método de pago.');
     }
-  };
-
-  const handleConfirmCasheaManualSale = async () => {
-    if (isSubmittingSaleRef.current || !activeBranch || !activeCashier || cart.length === 0) return;
-
-    let custId = selectedCustomerId;
-    if (!custId && !casheaNewCustomerName.trim()) {
-      setCheckoutError('Cashea manual requiere seleccionar un cliente existente o ingresar el nombre del nuevo cliente.');
-      return;
-    }
-
-    if (!custId && casheaNewCustomerName.trim()) {
-      const newCustId = `cust-${Date.now()}`;
-      const nowIso = new Date().toISOString();
-      const newCust: Customer = {
-        id: newCustId,
-        name: casheaNewCustomerName.trim().slice(0, 120),
-        documentId: casheaNewCustomerDoc.trim().slice(0, 40) || 'V-00000000',
-        phone: casheaNewCustomerPhone.trim().slice(0, 30),
-        creditLimitUsd: 500,
-        balanceUsd: 0,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        syncStatus: 'pending',
-      };
-      await db.customers.put(newCust);
-      setSelectedCustomerId(newCustId);
-      custId = newCustId;
-      await reloadAllData();
-    }
-
-    const paidUsd = Math.max(0, Math.min(cartTotals.totalUsd, parseFloat(casheaManualPaidInput.replace(',', '.')) || 0));
-    const pendingUsd = round2(cartTotals.totalUsd - paidUsd);
-
-    const manualPaymentEntry: SalePayment = {
-      method: 'Cashea manual',
-      amountUsd: paidUsd,
-      amountVes: round2(paidUsd * exchangeRate),
-      reference: casheaManualRef.trim() || undefined,
-    };
-
-    setPayments([manualPaymentEntry]);
-    setSaleType('credit');
-    setCreditDueDate(casheaDueDate);
-
-    await handleConfirmSale([manualPaymentEntry], 'credit', casheaDueDate);
   };
 
   useEffect(() => {
@@ -3236,10 +3157,6 @@ export default function App() {
       ];
     });
 
-    if (searchQuery.trim()) {
-      setSearchQuery('');
-    }
-
     playAddToCartSound(soundEnabled);
   };
 
@@ -3378,11 +3295,6 @@ export default function App() {
     };
   }, [cart, applyTax, exchangeRate]);
 
-  const casheaRemainingUsd = useMemo(() => {
-    const paid = parseFloat(casheaManualPaidInput.replace(',', '.')) || 0;
-    return round2(Math.max(0, cartTotals.totalUsd - paid));
-  }, [casheaManualPaidInput, cartTotals.totalUsd]);
-
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = newCustomerName.trim();
@@ -3481,39 +3393,10 @@ export default function App() {
     }
   };
 
-  const enabledPaymentMethodsMap = useMemo(() => {
-    return {
-      ...DEFAULT_ENABLED_PAYMENT_METHODS,
-      ...(businessSettings.enabledPaymentMethods || {}),
-    };
-  }, [businessSettings.enabledPaymentMethods]);
-
-  const activePaymentMethods = useMemo(() => {
-    return PAYMENT_METHODS.filter((pm) => {
-      if (pm.method === 'Efectivo Bs') return enabledPaymentMethodsMap.efectivoBs !== false;
-      if (pm.method === 'Efectivo Divisa $') return enabledPaymentMethodsMap.efectivoDivisa !== false;
-      if (pm.method === 'Pago Móvil') return enabledPaymentMethodsMap.pagoMovil !== false;
-      if (pm.method === 'Biopago') return enabledPaymentMethodsMap.biopago !== false;
-      if (pm.method === 'Punto de Venta') return enabledPaymentMethodsMap.puntoDeVenta === true;
-      if (pm.method === 'Binance USDT') return enabledPaymentMethodsMap.binanceUsdt === true;
-      if (pm.method === 'Cashea') return enableCasheaApi && enabledPaymentMethodsMap.casheaApi === true;
-      if (pm.method === 'Cashea manual') return enabledPaymentMethodsMap.casheaManual === true;
-      return true;
-    });
-  }, [enabledPaymentMethodsMap]);
-
-  const isCreditMethodEnabled = enabledPaymentMethodsMap.credit === true;
-
-  useEffect(() => {
-    if (activePaymentMethods.length > 0 && !activePaymentMethods.some((pm) => pm.method === selectedMethod)) {
-      setSelectedMethod(activePaymentMethods[0].method);
-    }
-  }, [activePaymentMethods, selectedMethod]);
-
   // Checkout helpers
   const activeMethodConfig = useMemo(
-    () => activePaymentMethods.find((m) => m.method === selectedMethod) || activePaymentMethods[0] || PAYMENT_METHODS[0],
-    [selectedMethod, activePaymentMethods]
+    () => PAYMENT_METHODS.find((m) => m.method === selectedMethod) || PAYMENT_METHODS[0],
+    [selectedMethod]
   );
 
   const paidTotalUsd = useMemo(
@@ -3559,21 +3442,7 @@ export default function App() {
     setPaymentReference('');
     setCheckoutError('');
     setShowCheckoutNewCustomer(false);
-
-    let defaultMethod: PaymentMethod = 'Efectivo Bs';
-    if (activePaymentMethods.some((pm) => pm.method === 'Efectivo Bs')) {
-      defaultMethod = 'Efectivo Bs';
-    } else if (activePaymentMethods.some((pm) => pm.method === 'Efectivo Divisa $')) {
-      defaultMethod = 'Efectivo Divisa $';
-    } else {
-      const nonCashea = activePaymentMethods.find((pm) => pm.method !== 'Cashea manual' && pm.method !== 'Cashea');
-      if (nonCashea) {
-        defaultMethod = nonCashea.method;
-      } else if (activePaymentMethods.length > 0) {
-        defaultMethod = activePaymentMethods[0].method;
-      }
-    }
-
+    const defaultMethod: PaymentMethod = lastPaymentMethod || 'Efectivo Bs';
     setSelectedMethod(defaultMethod);
     prefillPaymentInput(defaultMethod, cartTotals.totalUsd);
     setCheckoutOpen(true);
@@ -3637,26 +3506,19 @@ export default function App() {
     }
   };
 
-  const handleConfirmSale = async (
-    overridePayments?: SalePayment[],
-    overrideSaleType?: SaleType,
-    overrideDueDate?: string
-  ) => {
+  const handleConfirmSale = async () => {
     if (isSubmittingSaleRef.current || !activeBranch || !activeCashier || cart.length === 0) return;
     isSubmittingSaleRef.current = true;
     setIsSubmittingSale(true);
     setCheckoutError('');
 
     try {
-      const activeSaleType = overrideSaleType || saleType;
-      const activeDueDate = overrideDueDate || creditDueDate;
-
-      if (activeSaleType === 'credit' && !permissions.allowCreditSales) {
+      if (saleType === 'credit' && !permissions.allowCreditSales) {
         setCheckoutError('Tu usuario no tiene permiso para registrar ventas a crédito.');
         return;
       }
 
-      if (activeSaleType === 'credit' && !selectedCustomer) {
+      if (saleType === 'credit' && !selectedCustomer) {
         setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
         return;
       }
@@ -3665,8 +3527,8 @@ export default function App() {
       // For "Efectivo Bs", also fall back to the full Bs total if Monto (Bs) is empty/zero.
       // For Credit sales, ONLY count explicit initial deposits added via "+ Agregar"
       // so 0 added payments always sends 100% of the sale to Accounts Receivable.
-      let finalPayments = overridePayments && overridePayments.length > 0 ? overridePayments : [...payments];
-      const autoAddedPayment = activeSaleType === 'cash' && finalPayments.length === 0;
+      let finalPayments = [...payments];
+      const autoAddedPayment = saleType === 'cash' && finalPayments.length === 0;
       if (autoAddedPayment) {
         const quickEntry = buildPaymentEntryFromInput();
         if (quickEntry) {
@@ -3692,35 +3554,21 @@ export default function App() {
 
       const totalPaidUsd = round2(finalPayments.reduce((sum, p) => sum + p.amountUsd, 0));
 
-      let effectiveSaleType = activeSaleType;
-      let finalPendingUsd = 0;
-
-      const isCasheaManualCheckout = finalPayments.some((p) => p.method === 'Cashea manual');
-      if (isCasheaManualCheckout) {
-        effectiveSaleType = 'credit';
-      }
-
-      if (totalPaidUsd + 0.01 < cartTotals.totalUsd || isCasheaManualCheckout) {
-        effectiveSaleType = 'credit';
-        if (!selectedCustomer) {
-          setCheckoutError(
-            'Las ventas con Cashea manual o pagos parciales requieren seleccionar o crear un cliente registrado.'
-          );
-          return;
-        }
-        finalPendingUsd = round2(cartTotals.totalUsd - totalPaidUsd);
-      } else if (activeSaleType === 'credit') {
-        if (!selectedCustomer) {
-          setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
-          return;
-        }
-        finalPendingUsd = round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd));
+      if (saleType === 'cash' && totalPaidUsd + 0.01 < cartTotals.totalUsd) {
+        setCheckoutError(
+          `Faltan ${formatUsd(round2(cartTotals.totalUsd - totalPaidUsd))} (${formatVes(
+            round2((cartTotals.totalUsd - totalPaidUsd) * exchangeRate)
+          )}) para completar el pago de contado.`
+        );
+        return;
       }
 
       if (autoAddedPayment && finalPayments.length > 0) {
         setPayments(finalPayments);
       }
 
+      const finalPendingUsd =
+        saleType === 'credit' ? round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd)) : 0;
       const finalChangeUsd = round2(Math.max(0, totalPaidUsd - cartTotals.totalUsd));
 
       const now = new Date();
@@ -3738,7 +3586,7 @@ export default function App() {
         customerId: selectedCustomer?.id ?? 'generic-client',
         customerName: selectedCustomer?.name ?? 'Cliente',
         customerPhone: selectedCustomer?.phone,
-        saleType: effectiveSaleType,
+        saleType,
         items: cart,
         exchangeRate,
         subtotalUsd: cartTotals.subtotalUsd,
@@ -3752,7 +3600,7 @@ export default function App() {
         payments: finalPayments,
         extraCharges: cartTotals.appliedExtraCharges.length > 0 ? cartTotals.appliedExtraCharges : undefined,
         notes: orderNotes.trim() || undefined,
-        dueDate: effectiveSaleType === 'credit' ? activeDueDate : undefined,
+        dueDate: saleType === 'credit' ? creditDueDate : undefined,
         createdAt: nowIso,
         updatedAt: nowIso,
         syncStatus: 'pending',
@@ -3762,7 +3610,7 @@ export default function App() {
         entityType: 'sale',
         entityId: newSale.id,
         operation: 'create',
-        summary: `Venta ${receiptNumber} (${effectiveSaleType === 'cash' ? 'Contado' : 'Crédito'}) ${formatUsd(newSale.totalUsd)}`,
+        summary: `Venta ${receiptNumber} (${saleType === 'cash' ? 'Contado' : 'Crédito'}) ${formatUsd(newSale.totalUsd)}`,
         timestamp: nowIso,
       });
 
@@ -3787,7 +3635,7 @@ export default function App() {
           }
         }
 
-        if (effectiveSaleType === 'credit' && finalPendingUsd > 0 && selectedCustomer) {
+        if (saleType === 'credit' && finalPendingUsd > 0 && selectedCustomer) {
           await db.customers.update(selectedCustomer.id, {
             balanceUsd: round2((selectedCustomer.balanceUsd || 0) + finalPendingUsd),
             updatedAt: nowIso,
@@ -5475,10 +5323,6 @@ export default function App() {
                       <p className="mt-0.5 text-xs text-slate-600">
                         {completedSale.saleType === 'cash'
                           ? 'Venta de Contado · Cobrada'
-                          : completedSale.payments?.some((p) => p.method === 'Cashea manual')
-                          ? completedSale.pendingUsd > 0
-                            ? `Cashea manual · Pendiente ${formatUsd(completedSale.pendingUsd)}${completedSale.dueDate ? ` · Venc. ${completedSale.dueDate}` : ''}`
-                            : 'Cashea manual · Pagada'
                           : completedSale.pendingUsd > 0
                           ? `Crédito · Pendiente ${formatUsd(completedSale.pendingUsd)}`
                           : 'Crédito · Cobrada'}
@@ -5571,7 +5415,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {isCreditMethodEnabled && permissions.allowCreditSales ? (
+                {permissions.allowCreditSales ? (
                   <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                     <button
                       type="button"
@@ -5610,7 +5454,7 @@ export default function App() {
                     <span className="font-semibold text-slate-900">Modalidad: Contado</span>
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
                       <Lock className="h-3 w-3" />
-                      {!isCreditMethodEnabled ? 'Crédito deshabilitado en configuración' : 'Crédito restringido'}
+                      Crédito restringido
                     </span>
                   </div>
                 )}
@@ -5707,7 +5551,7 @@ export default function App() {
                     Método de pago {saleType === 'credit' ? '(opcional abono inicial)' : ''}
                   </p>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                    {activePaymentMethods.map((pm) => {
+                    {PAYMENT_METHODS.map((pm) => {
                       const active = selectedMethod === pm.method;
                       const Icon =
                         pm.method === 'Pago Móvil'
@@ -5740,154 +5584,14 @@ export default function App() {
                 {selectedMethod === 'Cashea' ? (
                   <div className="rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] p-4 text-center space-y-3">
                     <p className="text-xs font-semibold text-[#3F6212]">
-                      Financiamiento con Cashea. La API está desactivada (<code className="font-mono">enableCasheaApi = false</code>). Utiliza la opción &quot;Cashea manual&quot;.
+                      Financiamiento con Cashea. Serás redirigido de forma segura para completar el pago.
                     </p>
                     <button
                       type="button"
                       onClick={handleInitiateCasheaCheckout}
                       className="w-full rounded-lg bg-[#84CC16] px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer shadow-sm"
                     >
-                      Pagar con Cashea API ({formatUsd(cartTotals.totalUsd)})
-                    </button>
-                  </div>
-                ) : selectedMethod === 'Cashea manual' ? (
-                  <div className="rounded-xl border border-[#76B900]/40 bg-[#F7FEE7]/60 p-4 space-y-3.5">
-                    <div className="flex items-center justify-between border-b border-[#76B900]/30 pb-2">
-                      <span className="text-xs font-bold text-slate-900">Cashea manual (Cuotas / Inicial)</span>
-                      <span className="text-xs font-mono font-bold text-[#558B00]">Total: {formatUsd(cartTotals.totalUsd)}</span>
-                    </div>
-
-                    {/* Required Customer Section */}
-                    <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
-                      <label className="block text-xs font-semibold text-slate-700">Cliente asignado (Requerido) *</label>
-                      <select
-                        value={selectedCustomerId}
-                        onChange={(e) => {
-                          setSelectedCustomerId(e.target.value);
-                          if (e.target.value) setCasheaNewCustomerName('');
-                          setCheckoutError('');
-                        }}
-                        className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      >
-                        <option value="">Seleccionar cliente existente...</option>
-                        {customers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} {c.documentId ? `(${c.documentId})` : ''}
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="pt-2 border-t border-slate-100">
-                        <p className="text-[11px] font-semibold text-slate-600 mb-1.5">O registrar nuevo cliente rápidamente:</p>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            placeholder="Nombre del cliente *"
-                            value={casheaNewCustomerName}
-                            onChange={(e) => {
-                              setCasheaNewCustomerName(e.target.value);
-                              if (e.target.value.trim()) setSelectedCustomerId('');
-                              setCheckoutError('');
-                            }}
-                            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Cédula / RIF (opcional)"
-                            value={casheaNewCustomerDoc}
-                            onChange={(e) => setCasheaNewCustomerDoc(e.target.value)}
-                            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Teléfono (opcional)"
-                            value={casheaNewCustomerPhone}
-                            onChange={(e) => setCasheaNewCustomerPhone(e.target.value)}
-                            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Monto pagado (Inicial $)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          max={cartTotals.totalUsd}
-                          value={casheaManualPaidInput}
-                          onChange={(e) => setCasheaManualPaidInput(e.target.value)}
-                          placeholder="0.00"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold tabular-nums text-slate-900 focus:border-[#76B900] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Monto pendiente ($ / Bs)</label>
-                        <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono tabular-nums text-xs">
-                          <p className="font-bold text-amber-700">{formatUsd(casheaRemainingUsd)}</p>
-                          <p className="text-[10px] text-slate-500">{formatVes(casheaRemainingUsd * exchangeRate)}</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Plazo / Fecha de pago</label>
-                      <div className="flex flex-wrap gap-1.5 mb-2">
-                        {[
-                          { label: '7 días', days: 7 },
-                          { label: '15 días', days: 15 },
-                          { label: '30 días', days: 30 },
-                          { label: '60 días', days: 60 },
-                        ].map((preset) => {
-                          const isSelected = casheaTimeframeDays === preset.days;
-                          return (
-                            <button
-                              key={preset.days}
-                              type="button"
-                              onClick={() => {
-                                setCasheaTimeframeDays(preset.days);
-                                const d = new Date();
-                                d.setDate(d.getDate() + preset.days);
-                                setCasheaDueDate(d.toISOString().slice(0, 10));
-                              }}
-                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                                isSelected ? 'bg-[#76B900] text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <input
-                        type="date"
-                        value={casheaDueDate}
-                        onChange={(e) => setCasheaDueDate(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Referencia opcional</label>
-                      <input
-                        type="text"
-                        placeholder="Ej: CASHEA-9876"
-                        value={casheaManualRef}
-                        onChange={(e) => setCasheaManualRef(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isSubmittingSale}
-                      onClick={() => void handleConfirmCasheaManualSale()}
-                      className="w-full rounded-lg bg-[#84CC16] px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:opacity-50 transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      {isSubmittingSale ? 'Procesando...' : 'Confirmar venta Cashea manual'}
+                      Pagar con Cashea ({formatUsd(cartTotals.totalUsd)} / {formatVes(cartTotals.totalVes)})
                     </button>
                   </div>
                 ) : (
@@ -6169,10 +5873,6 @@ export default function App() {
                           {sale.branchName} · {sale.cashierName} ·{' '}
                           {sale.saleType === 'cash'
                             ? 'Contado'
-                            : sale.payments?.some((p) => p.method === 'Cashea manual')
-                            ? sale.pendingUsd > 0
-                              ? `Cashea manual (Pend. ${formatUsd(sale.pendingUsd)}${sale.dueDate ? ` · Venc. ${sale.dueDate}` : ''})`
-                              : 'Cashea manual (Cobrada)'
                             : sale.pendingUsd > 0
                             ? `Crédito (Pend. ${formatUsd(sale.pendingUsd)})`
                             : 'Crédito (Cobrada)'}{' '}

@@ -50,7 +50,6 @@ export interface BusinessSettings {
   showBranchName?: boolean;
   showExchangeRateLine?: boolean;
   extraCharges?: ExtraChargeOption[];
-  enabledPaymentMethods?: Record<string, boolean>;
   updatedAt: string;
   syncStatus: SyncStatus;
   syncedAt?: string;
@@ -104,8 +103,7 @@ export type PaymentMethod =
   | 'Punto de Venta'
   | 'Efectivo Divisa $'
   | 'Binance USDT'
-  | 'Cashea'
-  | 'Cashea manual';
+  | 'Cashea';
 
 export interface SyncQueueItem {
   id: string;
