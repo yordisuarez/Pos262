@@ -149,6 +149,8 @@ type WorkspaceTab =
 const RATE_STORAGE_KEY = 'pos_262_exchange_rate';
 const LAST_PAYMENT_METHOD_STORAGE_KEY = 'pos_262_last_payment_method';
 
+const enableCasheaApi = false;
+
 const PAYMENT_METHODS: Array<{
   method: PaymentMethod;
   currency: CurrencyMode;
@@ -161,6 +163,7 @@ const PAYMENT_METHODS: Array<{
   { method: 'Efectivo Divisa $', currency: 'USD', requiresRef: false },
   { method: 'Binance USDT', currency: 'USD', requiresRef: true },
   { method: 'Cashea', currency: 'USD', requiresRef: false },
+  { method: 'Cashea manual', currency: 'USD', requiresRef: false },
 ];
 
 const getInitialLastPaymentMethod = (): PaymentMethod => {
@@ -610,6 +613,19 @@ export default function App() {
   const [copiedReceiptId, setCopiedReceiptId] = useState<string | null>(null);
   const [isSubmittingSale, setIsSubmittingSale] = useState<boolean>(false);
   const isSubmittingSaleRef = useRef<boolean>(false);
+  const [casheaManualPaidInput, setCasheaManualPaidInput] = useState<string>('');
+  const [casheaTimeframeDays, setCasheaTimeframeDays] = useState<number>(30);
+  const [casheaDueDate, setCasheaDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().slice(0, 10);
+  });
+  const [casheaManualRef, setCasheaManualRef] = useState<string>('');
+  const [casheaNewCustomerName, setCasheaNewCustomerName] = useState<string>('');
+  const [casheaNewCustomerDoc, setCasheaNewCustomerDoc] = useState<string>('');
+  const [casheaNewCustomerPhone, setCasheaNewCustomerPhone] = useState<string>('');
+
+
 
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [historyTab, setHistoryTab] = useState<'queue' | 'sales'>('queue');
@@ -1541,6 +1557,10 @@ export default function App() {
   };
 
   const handleInitiateCasheaCheckout = async () => {
+    if (!enableCasheaApi) {
+      setCheckoutError('La API de Cashea está desactivada (enableCasheaApi = false). Por favor utiliza la opción "Cashea manual".');
+      return;
+    }
     if (!selectedCustomer || !selectedCustomer.documentId?.trim()) {
       setCheckoutError('Selecciona un cliente válido con Cédula / RIF para procesar con Cashea.');
       return;
@@ -1605,6 +1625,52 @@ export default function App() {
     } catch (e: any) {
       setCheckoutError('No se pudo conectar con el servicio de Cashea. Verifica la configuración o intenta con otro método de pago.');
     }
+  };
+
+  const handleConfirmCasheaManualSale = async () => {
+    if (isSubmittingSaleRef.current || !activeBranch || !activeCashier || cart.length === 0) return;
+
+    let custId = selectedCustomerId;
+    if (!custId && !casheaNewCustomerName.trim()) {
+      setCheckoutError('Cashea manual requiere seleccionar un cliente existente o ingresar el nombre del nuevo cliente.');
+      return;
+    }
+
+    if (!custId && casheaNewCustomerName.trim()) {
+      const newCustId = `cust-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+      const newCust: Customer = {
+        id: newCustId,
+        name: casheaNewCustomerName.trim().slice(0, 120),
+        documentId: casheaNewCustomerDoc.trim().slice(0, 40) || 'V-00000000',
+        phone: casheaNewCustomerPhone.trim().slice(0, 30),
+        creditLimitUsd: 500,
+        balanceUsd: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        syncStatus: 'pending',
+      };
+      await db.customers.put(newCust);
+      setSelectedCustomerId(newCustId);
+      custId = newCustId;
+      await reloadAllData();
+    }
+
+    const paidUsd = Math.max(0, Math.min(cartTotals.totalUsd, parseFloat(casheaManualPaidInput.replace(',', '.')) || 0));
+    const pendingUsd = round2(cartTotals.totalUsd - paidUsd);
+
+    setPayments([
+      {
+        method: 'Cashea manual',
+        amountUsd: paidUsd,
+        amountVes: round2(paidUsd * exchangeRate),
+        reference: casheaManualRef.trim() || undefined,
+      },
+    ]);
+    setSaleType(pendingUsd > 0 ? 'credit' : 'cash');
+    setCreditDueDate(casheaDueDate);
+
+    await handleConfirmSale();
   };
 
   useEffect(() => {
@@ -3157,6 +3223,10 @@ export default function App() {
       ];
     });
 
+    if (searchQuery.trim()) {
+      setSearchQuery('');
+    }
+
     playAddToCartSound(soundEnabled);
   };
 
@@ -3294,6 +3364,11 @@ export default function App() {
       itemCount,
     };
   }, [cart, applyTax, exchangeRate]);
+
+  const casheaRemainingUsd = useMemo(() => {
+    const paid = parseFloat(casheaManualPaidInput.replace(',', '.')) || 0;
+    return round2(Math.max(0, cartTotals.totalUsd - paid));
+  }, [casheaManualPaidInput, cartTotals.totalUsd]);
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -5584,14 +5659,154 @@ export default function App() {
                 {selectedMethod === 'Cashea' ? (
                   <div className="rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] p-4 text-center space-y-3">
                     <p className="text-xs font-semibold text-[#3F6212]">
-                      Financiamiento con Cashea. Serás redirigido de forma segura para completar el pago.
+                      Financiamiento con Cashea. La API está desactivada (<code className="font-mono">enableCasheaApi = false</code>). Utiliza la opción &quot;Cashea manual&quot;.
                     </p>
                     <button
                       type="button"
                       onClick={handleInitiateCasheaCheckout}
                       className="w-full rounded-lg bg-[#84CC16] px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer shadow-sm"
                     >
-                      Pagar con Cashea ({formatUsd(cartTotals.totalUsd)} / {formatVes(cartTotals.totalVes)})
+                      Pagar con Cashea API ({formatUsd(cartTotals.totalUsd)})
+                    </button>
+                  </div>
+                ) : selectedMethod === 'Cashea manual' ? (
+                  <div className="rounded-xl border border-[#76B900]/40 bg-[#F7FEE7]/60 p-4 space-y-3.5">
+                    <div className="flex items-center justify-between border-b border-[#76B900]/30 pb-2">
+                      <span className="text-xs font-bold text-slate-900">Cashea manual (Cuotas / Inicial)</span>
+                      <span className="text-xs font-mono font-bold text-[#558B00]">Total: {formatUsd(cartTotals.totalUsd)}</span>
+                    </div>
+
+                    {/* Required Customer Section */}
+                    <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                      <label className="block text-xs font-semibold text-slate-700">Cliente asignado (Requerido) *</label>
+                      <select
+                        value={selectedCustomerId}
+                        onChange={(e) => {
+                          setSelectedCustomerId(e.target.value);
+                          if (e.target.value) setCasheaNewCustomerName('');
+                          setCheckoutError('');
+                        }}
+                        className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      >
+                        <option value="">Seleccionar cliente existente...</option>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} {c.documentId ? `(${c.documentId})` : ''}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="pt-2 border-t border-slate-100">
+                        <p className="text-[11px] font-semibold text-slate-600 mb-1.5">O registrar nuevo cliente rápidamente:</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            placeholder="Nombre del cliente *"
+                            value={casheaNewCustomerName}
+                            onChange={(e) => {
+                              setCasheaNewCustomerName(e.target.value);
+                              if (e.target.value.trim()) setSelectedCustomerId('');
+                              setCheckoutError('');
+                            }}
+                            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Cédula / RIF (opcional)"
+                            value={casheaNewCustomerDoc}
+                            onChange={(e) => setCasheaNewCustomerDoc(e.target.value)}
+                            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Teléfono (opcional)"
+                            value={casheaNewCustomerPhone}
+                            onChange={(e) => setCasheaNewCustomerPhone(e.target.value)}
+                            className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Monto pagado (Inicial $)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max={cartTotals.totalUsd}
+                          value={casheaManualPaidInput}
+                          onChange={(e) => setCasheaManualPaidInput(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold tabular-nums text-slate-900 focus:border-[#76B900] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Monto pendiente ($ / Bs)</label>
+                        <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono tabular-nums text-xs">
+                          <p className="font-bold text-amber-700">{formatUsd(casheaRemainingUsd)}</p>
+                          <p className="text-[10px] text-slate-500">{formatVes(casheaRemainingUsd * exchangeRate)}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Plazo / Fecha de pago</label>
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {[
+                          { label: '7 días', days: 7 },
+                          { label: '15 días', days: 15 },
+                          { label: '30 días', days: 30 },
+                          { label: '60 días', days: 60 },
+                        ].map((preset) => {
+                          const isSelected = casheaTimeframeDays === preset.days;
+                          return (
+                            <button
+                              key={preset.days}
+                              type="button"
+                              onClick={() => {
+                                setCasheaTimeframeDays(preset.days);
+                                const d = new Date();
+                                d.setDate(d.getDate() + preset.days);
+                                setCasheaDueDate(d.toISOString().slice(0, 10));
+                              }}
+                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                                isSelected ? 'bg-[#76B900] text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="date"
+                        value={casheaDueDate}
+                        onChange={(e) => setCasheaDueDate(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Referencia opcional</label>
+                      <input
+                        type="text"
+                        placeholder="Ej: CASHEA-9876"
+                        value={casheaManualRef}
+                        onChange={(e) => setCasheaManualRef(e.target.value)}
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isSubmittingSale}
+                      onClick={() => void handleConfirmCasheaManualSale()}
+                      className="w-full rounded-lg bg-[#84CC16] px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:opacity-50 transition-colors cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {isSubmittingSale ? 'Procesando...' : 'Confirmar venta Cashea manual'}
                     </button>
                   </div>
                 ) : (

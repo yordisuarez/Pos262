@@ -103,7 +103,8 @@ export type PaymentMethod =
   | 'Punto de Venta'
   | 'Efectivo Divisa $'
   | 'Binance USDT'
-  | 'Cashea';
+  | 'Cashea'
+  | 'Cashea manual';
 
 export interface SyncQueueItem {
   id: string;
