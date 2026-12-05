@@ -90,7 +90,7 @@ export const PosProductCard: React.FC<PosProductCardProps> = ({
             src={product.imageUrl || product.image_url}
             name={product.name}
             fit="contain"
-            className="aspect-[3/4] w-full rounded-md bg-slate-50"
+            className="aspect-[4/3] w-full rounded-xl bg-gray-50"
           />
         </button>
       )}

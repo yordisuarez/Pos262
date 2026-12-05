@@ -4870,7 +4870,8 @@ export default function App() {
                               <ProductImageBox
                                 src={product.imageUrl || product.image_url}
                                 name={product.name}
-                                className="mb-2 h-14 w-full rounded-lg bg-slate-100"
+                                fit="contain"
+                                className="mb-2 aspect-[4/3] w-full rounded-xl bg-gray-50"
                               />
                             )}
                             <div className="flex items-start justify-between gap-1.5">

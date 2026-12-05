@@ -18,6 +18,7 @@ import {
   Trash2,
   Warehouse,
   X,
+  RotateCw,
 } from 'lucide-react';
 import type {
   Branch,
@@ -452,6 +453,55 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'No se pudo procesar la foto seleccionada.';
+      setProductFormError(message);
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
+  const handleRotateProductPhoto = async () => {
+    const activePreview = stagedPreviewUrl || getSafeProductImageUrl(productForm.imageUrl);
+    if (!activePreview) return;
+
+    setCompressingPhoto(true);
+    setProductFormError('');
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = activePreview;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = img.height;
+      canvas.height = img.width;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('No se pudo inicializar el contexto del canvas.');
+
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((90 * Math.PI) / 180);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((b) => {
+          if (b) resolve(b);
+          else reject(new Error('No se pudo rotar la imagen.'));
+        }, 'image/jpeg', 0.82);
+      });
+
+      const file = new File([blob], 'rotated_product.jpg', { type: 'image/jpeg' });
+      const compressed = await compressProductImage(file, {
+        maxDimension: 600,
+        quality: 0.78,
+      });
+      const previewUrl = URL.createObjectURL(compressed.blob);
+      revokeStagedPreview(stagedPreviewUrl);
+      setStagedImage(compressed);
+      setStagedPreviewUrl(previewUrl);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo girar la imagen.';
       setProductFormError(message);
     } finally {
       setCompressingPhoto(false);
@@ -1198,16 +1248,28 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                             {activePreview ? 'Galería' : 'Elegir archivo'}
                           </button>
                           {activePreview && (
-                            <button
-                              type="button"
-                              disabled={compressingPhoto || savingProduct}
-                              onClick={handleClearProductPhoto}
-                              aria-label="Quitar foto del producto"
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 transition-colors cursor-pointer"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              Quitar
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={compressingPhoto || savingProduct}
+                                onClick={() => void handleRotateProductPhoto()}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-[#76B900] hover:text-slate-900 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                                title="Girar 90° en sentido horario"
+                              >
+                                <RotateCw className="h-3.5 w-3.5 text-[#558B00]" />
+                                Girar 90°
+                              </button>
+                              <button
+                                type="button"
+                                disabled={compressingPhoto || savingProduct}
+                                onClick={handleClearProductPhoto}
+                                aria-label="Quitar foto del producto"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                Quitar
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
