@@ -13,6 +13,7 @@ import {
   Building2,
 } from 'lucide-react';
 import type { Branch, Customer, Expense, Product, Sale, Shift } from '../types/pos';
+import { InventoryValuationPanel } from './InventoryValuationPanel';
 
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -53,6 +54,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   isBranchLocked,
   lockedBranchId,
 }) => {
+  const [activeTab, setActiveTab] = useState<'analytics' | 'inventoryReport'>('analytics');
   const [dateFilter, setDateFilter] = useState<'today' | 'week' | 'month' | 'all'>('month');
   const [branchFilter, setBranchFilter] = useState<string>(
     isBranchLocked && lockedBranchId ? lockedBranchId : 'all'
@@ -101,7 +103,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       'Punto de Venta': { count: 0, totalUsd: 0, totalVes: 0 },
       'Biopago': { count: 0, totalUsd: 0, totalVes: 0 },
       'Binance USDT': { count: 0, totalUsd: 0, totalVes: 0 },
-      'Cashea': { count: 0, totalUsd: 0, totalVes: 0 },
+      'Cashea Manual': { count: 0, totalUsd: 0, totalVes: 0 },
       'Crédito': { count: 0, totalUsd: 0, totalVes: 0 },
     };
 
@@ -135,7 +137,10 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
       let hasCashUsd = false;
       sale.payments.forEach((payment) => {
-        const pmKey = payment.method;
+        let pmKey = payment.method;
+        if (pmKey === 'Cashea' || pmKey === 'casheaManual' || pmKey === 'Cashea manual') {
+          pmKey = 'Cashea Manual';
+        }
         if (!paymentMethodStats[pmKey]) {
           paymentMethodStats[pmKey] = { count: 0, totalUsd: 0, totalVes: 0 };
         }
@@ -299,6 +304,41 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
       </div>
 
+      {/* Sub-tabs for Analytics vs Inventory Report */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('analytics')}
+          className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeTab === 'analytics'
+              ? 'bg-[#76B900] text-slate-950 shadow-xs'
+              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Analítica General de Ventas y Caja
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('inventoryReport')}
+          className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeTab === 'inventoryReport'
+              ? 'bg-[#76B900] text-slate-950 shadow-xs'
+              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Reporte Detallado de Inventario y Valuación
+        </button>
+      </div>
+
+      {activeTab === 'inventoryReport' ? (
+        <InventoryValuationPanel
+          branches={branches}
+          activeBranchId={effectiveBranchFilter}
+          exchangeRate={exchangeRate}
+          isBranchLocked={isBranchLocked}
+        />
+      ) : (
+        <>
       {/* Executive Business KPIs */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-xl border border-slate-200 border-l-4 border-l-[#84CC16] bg-white p-4 shadow-xs space-y-1">
@@ -487,6 +527,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

@@ -259,6 +259,13 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
   const [stagedPreviewUrl, setStagedPreviewUrl] = useState<string | null>(null);
   const [loadStockModalOpen, setLoadStockModalOpen] = useState<boolean>(false);
   const [transferStockModalOpen, setTransferStockModalOpen] = useState<boolean>(false);
+  const [quickStockProduct, setQuickStockProduct] = useState<Product | null>(null);
+  const [quickStockQty, setQuickStockQty] = useState<string>('');
+  const [quickStockCost, setQuickStockCost] = useState<string>('');
+  const [quickStockNotes, setQuickStockNotes] = useState<string>('');
+  const [quickStockFeedback, setQuickStockFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [submittingQuickStock, setSubmittingQuickStock] = useState<boolean>(false);
+  const [showEditDeleteConfirm, setShowEditDeleteConfirm] = useState<boolean>(false);
 
   // Create / Edit product modal state
   const [productModalOpen, setProductModalOpen] = useState<boolean>(false);
@@ -483,9 +490,59 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     setProductModalOpen(true);
   };
 
+  const openQuickStockModal = (product: Product) => {
+    if (!canEditInventory) return;
+    setQuickStockProduct(product);
+    setQuickStockQty('');
+    setQuickStockCost(product.costUsd.toFixed(2));
+    setQuickStockNotes('');
+    setQuickStockFeedback(null);
+  };
+
+  const handleQuickStockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickStockProduct || !canEditInventory) return;
+    const addedQty = parseFloat(quickStockQty.replace(',', '.'));
+    if (!Number.isFinite(addedQty) || addedQty <= 0) {
+      setQuickStockFeedback({ type: 'err', text: 'Ingresa una cantidad válida mayor a 0.' });
+      return;
+    }
+    const newCost = parseFloat(quickStockCost.replace(',', '.'));
+    const targetBranchId = isBranchLocked ? activeBranchId : (activeBranchId || branches[0]?.id);
+
+    try {
+      setSubmittingQuickStock(true);
+      await onLoadStock({
+        branchId: targetBranchId,
+        productId: quickStockProduct.id,
+        quantity: addedQty,
+        notes: quickStockNotes.trim() || 'Carga rápida de stock',
+      });
+
+      if (Number.isFinite(newCost) && newCost >= 0 && newCost !== quickStockProduct.costUsd) {
+        await onUpdateProduct({
+          ...quickStockProduct,
+          costUsd: round2(newCost),
+          updatedAt: new Date().toISOString(),
+          syncStatus: 'pending',
+        });
+      }
+
+      setQuickStockFeedback({ type: 'ok', text: 'Stock actualizado exitosamente.' });
+      setTimeout(() => {
+        setQuickStockProduct(null);
+      }, 700);
+    } catch (err: any) {
+      setQuickStockFeedback({ type: 'err', text: err?.message || 'Error al actualizar stock.' });
+    } finally {
+      setSubmittingQuickStock(false);
+    }
+  };
+
   const openEditProductModal = (product: Product) => {
     if (!canEditInventory) return;
     resetStagedPhoto();
+    setShowEditDeleteConfirm(false);
     const stocks: Record<string, string> = {};
     visibleBranches.forEach((b) => {
       stocks[b.id] = String(product.stockByBranch[b.id] ?? 0);
@@ -924,43 +981,24 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                     )}
                     {canEditInventory && (
                       <td className="py-2 pl-3 text-right whitespace-nowrap">
-                        {isConfirmingDelete ? (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => void handleConfirmDeleteProduct(product)}
-                              className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-red-700 cursor-pointer"
-                            >
-                              Eliminar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteProductId(null)}
-                              className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                            >
-                              No
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditProductModal(product)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#76B900] hover:text-slate-900 cursor-pointer"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteProductId(product.id)}
-                              aria-label={`Eliminar ${product.name}`}
-                              className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        )}
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openQuickStockModal(product)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#84CC16]/50 bg-[#F7FEE7] px-2 py-1 text-[11px] font-bold text-[#3F6212] hover:bg-[#EEFCD3] cursor-pointer shadow-2xs"
+                          >
+                            <Plus className="h-3 w-3" />
+                            + Stock
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditProductModal(product)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#76B900] hover:text-slate-900 cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Editar
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1528,6 +1566,48 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                 </p>
               )}
 
+              {productForm.id && (
+                <div className="border-t border-slate-100 pt-3 mt-3">
+                  {showEditDeleteConfirm ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs">
+                      <span className="font-semibold text-red-700">¿Eliminar este producto?</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (productForm.id) {
+                              await onDeleteProduct(productForm.id);
+                              setProductModalOpen(false);
+                              setShowEditDeleteConfirm(false);
+                              setCatalogFeedback({ type: 'ok', text: 'Producto eliminado exitosamente.' });
+                            }
+                          }}
+                          className="rounded bg-red-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-red-700 cursor-pointer"
+                        >
+                          Sí, eliminar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowEditDeleteConfirm(false)}
+                          className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowEditDeleteConfirm(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Eliminar producto
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
                 <button
                   type="button"
@@ -1549,6 +1629,125 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                     : productForm.id
                     ? 'Guardar cambios'
                     : 'Crear producto'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {quickStockProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4">
+          <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <PackagePlus className="h-4 w-4 text-[#76B900]" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Entrada rápida de stock</h3>
+                  <p className="text-xs text-slate-500 truncate max-w-xs">{quickStockProduct.name} ({quickStockProduct.sku})</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickStockProduct(null)}
+                aria-label="Cerrar"
+                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickStockSubmit} className="flex-1 overflow-y-auto p-4 space-y-3.5">
+              {(() => {
+                const targetBranchId = isBranchLocked ? activeBranchId : (activeBranchId || branches[0]?.id);
+                const currentStock = quickStockProduct.stockByBranch[targetBranchId] ?? 0;
+                const addedQty = parseFloat(quickStockQty.replace(',', '.')) || 0;
+                const newTotal = round2(currentStock + addedQty);
+
+                return (
+                  <>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs flex items-center justify-between">
+                      <div>
+                        <p className="text-slate-500">Stock actual en sucursal:</p>
+                        <p className="text-sm font-bold text-slate-900 font-mono">{currentStock} {quickStockProduct.unit || 'und'}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[#558B00] font-semibold">Nuevo stock total:</p>
+                        <p className="text-sm font-bold text-[#558B00] font-mono">{newTotal} {quickStockProduct.unit || 'und'}</p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Cantidad nueva que ingresó *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        required
+                        autoFocus
+                        value={quickStockQty}
+                        onChange={(e) => setQuickStockQty(e.target.value)}
+                        placeholder="Ej: 24"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm font-bold tabular-nums text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Costo unitario actual ($ USD)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={quickStockCost}
+                        onChange={(e) => setQuickStockCost(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Nota / Referencia (opcional)</label>
+                      <input
+                        type="text"
+                        value={quickStockNotes}
+                        onChange={(e) => setQuickStockNotes(e.target.value)}
+                        placeholder="Ej: Compra / Reposición proveedor"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+                  </>
+                );
+              })()}
+
+              {quickStockFeedback && (
+                <p
+                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                    quickStockFeedback.type === 'ok'
+                      ? 'border-[#84CC16]/40 bg-[#F7FEE7] text-[#3F6212]'
+                      : 'border-red-200 bg-red-50 text-red-700'
+                  }`}
+                >
+                  {quickStockFeedback.type === 'ok' && (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+                  )}
+                  {quickStockFeedback.text}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setQuickStockProduct(null)}
+                  className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingQuickStock}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {submittingQuickStock ? 'Guardando...' : 'Guardar entrada de stock'}
                 </button>
               </div>
             </form>

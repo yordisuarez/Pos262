@@ -45,11 +45,13 @@ import type { User } from '@supabase/supabase-js';
 import {
   CLEAN_PRIMARY_BRANCH,
   DEFAULT_BUSINESS_SETTINGS,
+  DEFAULT_ENABLED_PAYMENT_METHODS,
   db,
   getLocalBusinessSettings,
   isolateLocalDatabaseForUser,
   saveLocalBusinessSettings,
 } from './db/posDb';
+import type { ExtraChargeOption } from './types/pos';
 import { getSafeSession, supabase } from './lib/supabase';
 import {
   buildSyncQueueItem,
@@ -160,7 +162,7 @@ const PAYMENT_METHODS: Array<{
   { method: 'Punto de Venta', currency: 'VES', requiresRef: true },
   { method: 'Efectivo Divisa $', currency: 'USD', requiresRef: false },
   { method: 'Binance USDT', currency: 'USD', requiresRef: true },
-  { method: 'Cashea', currency: 'USD', requiresRef: false },
+  { method: 'Cashea Manual', currency: 'USD', requiresRef: false },
 ];
 
 const getInitialLastPaymentMethod = (): PaymentMethod => {
@@ -361,6 +363,7 @@ function CartItemPriceEditor({
   const [val, setVal] = useState(
     currency === 'USD' ? item.priceUsd.toFixed(2) : (item.priceUsd * exchangeRate).toFixed(2)
   );
+  const committedRef = useRef(false);
 
   useEffect(() => {
     if (!editing) {
@@ -370,44 +373,75 @@ function CartItemPriceEditor({
     }
   }, [item.priceUsd, currency, exchangeRate, editing]);
 
-  const handleBlurOrSubmit = () => {
+  const handleCommit = () => {
+    if (committedRef.current) return;
+    committedRef.current = true;
     setEditing(false);
     const parsed = parseFloat(val.replace(',', '.'));
     if (Number.isFinite(parsed) && parsed >= 0) {
       const priceUsd = currency === 'USD' ? parsed : parsed / (exchangeRate > 0 ? exchangeRate : 1);
       onCommit(Math.max(0, round2(priceUsd)));
     }
+    setTimeout(() => {
+      committedRef.current = false;
+    }, 150);
   };
+
+  const lineProfitUsd = round2((item.priceUsd - item.costUsd) * item.quantity);
 
   if (editing) {
     return (
-      <input
-        type="number"
-        step="0.01"
-        min="0"
-        autoFocus
-        value={val}
-        onChange={(e) => setVal(e.target.value)}
-        onBlur={handleBlurOrSubmit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') handleBlurOrSubmit();
-          if (e.key === 'Escape') setEditing(false);
-        }}
-        className="w-20 rounded border border-[#76B900] bg-white px-1 py-0.5 font-mono text-xs text-slate-950 focus:outline-none"
-      />
+      <div className="inline-flex items-center gap-1 my-0.5">
+        <input
+          type="number"
+          step="0.01"
+          min="0"
+          autoFocus
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          onBlur={handleCommit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleCommit();
+            }
+            if (e.key === 'Escape') {
+              setEditing(false);
+            }
+          }}
+          className="w-20 rounded border border-[#76B900] bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-slate-950 focus:outline-none shadow-2xs"
+        />
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={handleCommit}
+          title="Guardar precio"
+          className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#84CC16] text-slate-950 hover:bg-[#76B900] cursor-pointer"
+        >
+          <Check className="h-3 w-3" />
+        </button>
+        <span className="text-[10px] text-emerald-700 font-medium ml-1">
+          Ganancia: {formatPrimary(lineProfitUsd)}
+        </span>
+      </div>
     );
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => setEditing(true)}
-      title="Clic para editar precio unitario"
-      className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-slate-100 font-mono text-xs font-semibold text-slate-700 cursor-pointer group"
-    >
-      <span>{formatPrimary(item.priceUsd)}/{item.unit || 'und'}</span>
-      <Pencil className="h-2.5 w-2.5 text-slate-400 group-hover:text-[#76B900]" />
-    </button>
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        title="Clic para editar precio unitario"
+        className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-slate-100 font-mono text-xs font-semibold text-slate-700 cursor-pointer group"
+      >
+        <span>{formatPrimary(item.priceUsd)}/{item.unit || 'und'}</span>
+        <Pencil className="h-2.5 w-2.5 text-slate-400 group-hover:text-[#76B900]" />
+      </button>
+      <span className="text-[10px] text-slate-500 font-medium tabular-nums">
+        (Ganancia: {formatPrimary(lineProfitUsd)})
+      </span>
+    </div>
   );
 }
 
@@ -1222,6 +1256,8 @@ export default function App() {
     showOrderNote?: boolean;
     showBranchName?: boolean;
     showExchangeRateLine?: boolean;
+    extraCharges?: ExtraChargeOption[];
+    enabledPaymentMethods?: Record<string, boolean>;
   }) => {
     if (!isAdminUser(activeCashier)) return;
     const cleanBusinessName = next.businessName.trim().slice(0, 120);
@@ -1247,6 +1283,8 @@ export default function App() {
       showOrderNote: next.showOrderNote !== false,
       showBranchName: next.showBranchName !== false,
       showExchangeRateLine: next.showExchangeRateLine !== false,
+      extraCharges: next.extraCharges || businessSettings.extraCharges || [],
+      enabledPaymentMethods: next.enabledPaymentMethods || businessSettings.enabledPaymentMethods || DEFAULT_ENABLED_PAYMENT_METHODS,
       updatedAt: nowIso,
       syncStatus: 'pending',
     };
@@ -3452,8 +3490,17 @@ export default function App() {
   const handleSelectMethod = (method: PaymentMethod) => {
     setSelectedMethod(method);
     setCheckoutError('');
-    if (saleType === 'cash') {
-      prefillPaymentInput(method, remainingUsd);
+    if (method === 'Cashea Manual') {
+      setSaleType('credit');
+      if (!creditDueDate) {
+        const d = new Date();
+        d.setDate(d.getDate() + 30);
+        setCreditDueDate(d.toISOString().split('T')[0]);
+      }
+    } else {
+      if (saleType === 'cash') {
+        prefillPaymentInput(method, remainingUsd);
+      }
     }
   };
 
@@ -3513,25 +3560,27 @@ export default function App() {
     setCheckoutError('');
 
     try {
-      if (saleType === 'credit' && !permissions.allowCreditSales) {
-        setCheckoutError('Tu usuario no tiene permiso para registrar ventas a crédito.');
+      const isCasheaManual = selectedMethod === 'Cashea Manual';
+      const effectiveSaleType = isCasheaManual ? 'credit' : saleType;
+
+      if (effectiveSaleType === 'credit' && !permissions.allowCreditSales) {
+        setCheckoutError('Tu usuario no tiene permiso para registrar ventas a crédito o Cashea Manual.');
         return;
       }
 
-      if (saleType === 'credit' && !selectedCustomer) {
-        setCheckoutError('Las ventas a crédito requieren seleccionar o crear un cliente registrado.');
+      if (effectiveSaleType === 'credit' && !selectedCustomer) {
+        setCheckoutError('Las ventas con Cashea Manual o Crédito requieren seleccionar o crear un cliente registrado (con Cédula / RIF).');
         return;
       }
 
       // For Cash sales, allow direct confirmation using the entered/prefilled amount input.
       // For "Efectivo Bs", also fall back to the full Bs total if Monto (Bs) is empty/zero.
-      // For Credit sales, ONLY count explicit initial deposits added via "+ Agregar"
-      // so 0 added payments always sends 100% of the sale to Accounts Receivable.
       let finalPayments = [...payments];
-      const autoAddedPayment = saleType === 'cash' && finalPayments.length === 0;
+      const autoAddedPayment = effectiveSaleType === 'cash' && finalPayments.length === 0;
       if (autoAddedPayment) {
         const quickEntry = buildPaymentEntryFromInput();
         if (quickEntry) {
+          quickEntry.method = selectedMethod;
           if (
             selectedMethod === 'Efectivo Bs' &&
             Math.abs(quickEntry.amountVes - cartTotals.totalVes) < 0.005
@@ -3554,7 +3603,7 @@ export default function App() {
 
       const totalPaidUsd = round2(finalPayments.reduce((sum, p) => sum + p.amountUsd, 0));
 
-      if (saleType === 'cash' && totalPaidUsd + 0.01 < cartTotals.totalUsd) {
+      if (effectiveSaleType === 'cash' && totalPaidUsd + 0.01 < cartTotals.totalUsd) {
         setCheckoutError(
           `Faltan ${formatUsd(round2(cartTotals.totalUsd - totalPaidUsd))} (${formatVes(
             round2((cartTotals.totalUsd - totalPaidUsd) * exchangeRate)
@@ -3568,7 +3617,7 @@ export default function App() {
       }
 
       const finalPendingUsd =
-        saleType === 'credit' ? round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd)) : 0;
+        effectiveSaleType === 'credit' ? round2(Math.max(0, cartTotals.totalUsd - totalPaidUsd)) : 0;
       const finalChangeUsd = round2(Math.max(0, totalPaidUsd - cartTotals.totalUsd));
 
       const now = new Date();
@@ -3586,7 +3635,7 @@ export default function App() {
         customerId: selectedCustomer?.id ?? 'generic-client',
         customerName: selectedCustomer?.name ?? 'Cliente',
         customerPhone: selectedCustomer?.phone,
-        saleType,
+        saleType: effectiveSaleType,
         items: cart,
         exchangeRate,
         subtotalUsd: cartTotals.subtotalUsd,
@@ -3600,7 +3649,7 @@ export default function App() {
         payments: finalPayments,
         extraCharges: cartTotals.appliedExtraCharges.length > 0 ? cartTotals.appliedExtraCharges : undefined,
         notes: orderNotes.trim() || undefined,
-        dueDate: saleType === 'credit' ? creditDueDate : undefined,
+        dueDate: effectiveSaleType === 'credit' ? creditDueDate : undefined,
         createdAt: nowIso,
         updatedAt: nowIso,
         syncStatus: 'pending',
@@ -3798,7 +3847,7 @@ export default function App() {
                       <p className="truncate text-sm font-semibold leading-tight text-slate-900">
                         {item.name}
                       </p>
-                      <p className="text-[11px] leading-tight text-slate-400 tabular-nums">
+                      <div className="text-[11px] leading-tight text-slate-400 tabular-nums">
                         <CartItemPriceEditor
                           item={item}
                           currency={currency}
@@ -3807,7 +3856,7 @@ export default function App() {
                           onCommit={(p) => setCartItemPrice(item.productId, p)}
                         />
                         {item.sku ? ` · ${item.sku}` : ''}
-                      </p>
+                      </div>
                     </div>
                     <button
                       type="button"
