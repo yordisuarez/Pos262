@@ -3133,9 +3133,22 @@ export default function App() {
     return ['Todos', ...unique];
   }, [products]);
 
+  const topSellingProductIds = useMemo(() => {
+    const map = new Map<string, number>();
+    sales.forEach((sale) => {
+      sale.items.forEach((item) => {
+        const current = map.get(item.productId) || 0;
+        map.set(item.productId, current + item.quantity);
+      });
+    });
+    return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+  }, [sales]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products.filter((product) => {
+    const list = products.filter((product) => {
       const stock = product.stockByBranch[activeBranchId] ?? 0;
       if (hideOutOfStock && stock <= 0) return false;
       const matchesCategory =
@@ -3148,7 +3161,22 @@ export default function App() {
         (product.barcode && product.barcode.toLowerCase().includes(q))
       );
     });
-  }, [products, searchQuery, selectedCategory, activeBranchId, hideOutOfStock]);
+
+    if (selectedCategory === 'Todos') {
+      return list.sort((a, b) => {
+        const indexA = topSellingProductIds.indexOf(a.id);
+        const indexB = topSellingProductIds.indexOf(b.id);
+        const rankA = indexA === -1 ? 999999 : indexA;
+        const rankB = indexB === -1 ? 999999 : indexB;
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+        return 0;
+      });
+    }
+
+    return list;
+  }, [products, searchQuery, selectedCategory, activeBranchId, hideOutOfStock, topSellingProductIds]);
 
   const formatPrimary = (usd: number): string =>
     currency === 'USD' ? formatUsd(usd) : formatVes(round2(usd * exchangeRate));

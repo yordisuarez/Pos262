@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   Receipt,
   Building2,
+  X,
 } from 'lucide-react';
 import type { Branch, Customer, Expense, Product, Sale, Shift } from '../types/pos';
 import { InventoryValuationPanel } from './InventoryValuationPanel';
@@ -55,26 +56,43 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   lockedBranchId,
 }) => {
   const [activeTab, setActiveTab] = useState<'analytics' | 'inventoryReport'>('analytics');
-  const [dateFilter, setDateFilter] = useState<'today' | 'week' | 'month' | 'all'>('month');
+  const [dateFilter, setDateFilter] = useState<'today' | 'week' | 'month' | 'all' | 'range'>('month');
+  const [startDate, setStartDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    return d.toISOString().split('T')[0];
+  });
+  const [endDate, setEndDate] = useState<string>(() => {
+    return new Date().toISOString().split('T')[0];
+  });
   const [branchFilter, setBranchFilter] = useState<string>(
     isBranchLocked && lockedBranchId ? lockedBranchId : 'all'
   );
 
   const effectiveBranchFilter = isBranchLocked && lockedBranchId ? lockedBranchId : branchFilter;
 
-  const periodStartTime = useMemo(() => {
+  const { periodStartTime, periodEndTime } = useMemo(() => {
     const now = new Date();
     if (dateFilter === 'today') {
-      return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+      return { periodStartTime: start, periodEndTime: end };
     }
     if (dateFilter === 'week') {
-      return now.getTime() - 7 * 24 * 60 * 60 * 1000;
+      const start = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+      return { periodStartTime: start, periodEndTime: now.getTime() };
     }
     if (dateFilter === 'month') {
-      return now.getTime() - 30 * 24 * 60 * 60 * 1000;
+      const start = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+      return { periodStartTime: start, periodEndTime: now.getTime() };
     }
-    return 0;
-  }, [dateFilter]);
+    if (dateFilter === 'range') {
+      const start = startDate ? new Date(`${startDate}T00:00:00`).getTime() : 0;
+      const end = endDate ? new Date(`${endDate}T23:59:59`).getTime() : now.getTime();
+      return { periodStartTime: start, periodEndTime: end };
+    }
+    return { periodStartTime: 0, periodEndTime: Number.MAX_SAFE_INTEGER };
+  }, [dateFilter, startDate, endDate]);
 
   const filteredSales = useMemo(() => {
     return sales.filter((sale) => {
@@ -82,12 +100,12 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         return false;
       }
       const createdMs = new Date(sale.createdAt).getTime();
-      if (createdMs < periodStartTime) {
+      if (createdMs < periodStartTime || createdMs > periodEndTime) {
         return false;
       }
       return true;
     });
-  }, [sales, effectiveBranchFilter, periodStartTime]);
+  }, [sales, effectiveBranchFilter, periodStartTime, periodEndTime]);
 
   const metrics = useMemo(() => {
     let grossSalesUsd = 0;
@@ -248,7 +266,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         <div>
           <h1 className="text-base font-bold text-slate-900">Panel de Analítica y Negocio</h1>
           <p className="text-xs text-slate-500">
-            Métricas ejecutivas de ventas, inventario y caja en tiempo real.
+            {dateFilter === 'range' && startDate && endDate
+              ? `Mostrando periodo del ${startDate} al ${endDate}`
+              : 'Métricas ejecutivas de ventas, inventario y caja en tiempo real.'}
           </p>
         </div>
 
@@ -278,28 +298,58 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           )}
 
           {/* Date range filter */}
-          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/70 p-1">
-            {(
-              [
-                { id: 'today', label: 'Hoy' },
-                { id: 'week', label: '7 días' },
-                { id: 'month', label: '30 días' },
-                { id: 'all', label: 'Todo' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setDateFilter(tab.id)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                  dateFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/70 p-1">
+              {(
+                [
+                  { id: 'today', label: 'Hoy' },
+                  { id: 'week', label: '7 días' },
+                  { id: 'month', label: '30 días' },
+                  { id: 'all', label: 'Todo' },
+                  { id: 'range', label: 'Rango' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setDateFilter(tab.id)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    dateFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {dateFilter === 'range' && (
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs shadow-xs">
+                <span className="font-semibold text-slate-700">Desde:</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                />
+                <span className="font-semibold text-slate-700">Hasta:</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setDateFilter('month')}
+                  title="Cerrar rango"
+                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
