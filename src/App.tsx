@@ -40,6 +40,7 @@ import {
   Wallet,
   WifiOff,
   X,
+  Truck,
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import {
@@ -68,6 +69,7 @@ import { InventoryValuationPanel } from './components/InventoryValuationPanel';
 import { ReportsManager } from './components/ReportsManager';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { CostingManager } from './components/CostingManager';
+import { PurchasesManager } from './components/PurchasesManager';
 import { ServicesManager } from './components/ServicesManager';
 import { CloudAuthScreen } from './components/CloudAuthScreen';
 import { SettingsManager } from './components/SettingsManager';
@@ -144,6 +146,7 @@ type WorkspaceTab =
   | 'reports'
   | 'analytics'
   | 'costing'
+  | 'purchases'
   | 'services'
   | 'settings'
   | 'subscriptions';
@@ -2806,6 +2809,7 @@ export default function App() {
     if (navigator.onLine) {
       await triggerSyncQueue('auto');
     }
+    return newProduct;
   };
 
   const handleUpdateProduct = async (updatedProduct: Product) => {
@@ -3147,19 +3151,23 @@ export default function App() {
   }, [sales]);
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const list = products.filter((product) => {
       const stock = product.stockByBranch[activeBranchId] ?? 0;
+      const nameNorm = product.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const skuNorm = product.sku.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const barcodeNorm = product.barcode ? product.barcode.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") : '';
+
+      const matchesSearch = q ? (nameNorm.includes(q) || skuNorm.includes(q) || barcodeNorm.includes(q)) : true;
+      if (q) {
+        return matchesSearch;
+      }
+
       if (hideOutOfStock && stock <= 0) return false;
       const matchesCategory =
         selectedCategory === 'Todos' || product.category === selectedCategory;
       if (!matchesCategory) return false;
-      if (!q) return true;
-      return (
-        product.name.toLowerCase().includes(q) ||
-        product.sku.toLowerCase().includes(q) ||
-        (product.barcode && product.barcode.toLowerCase().includes(q))
-      );
+      return true;
     });
 
     if (selectedCategory === 'Todos') {
@@ -4439,26 +4447,6 @@ export default function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    setActiveTab('services');
-                    setNavMenuOpen(false);
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'services'
-                      ? 'bg-[#F7FEE7] text-[#3F6212]'
-                      : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Smartphone className="h-3.5 w-3.5 shrink-0" />
-                    <span>Servicios</span>
-                  </span>
-                  {activeTab === 'services' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
                     setActiveTab('customers');
                     setNavMenuOpen(false);
                   }}
@@ -4473,6 +4461,26 @@ export default function App() {
                     <span>Clientes</span>
                   </span>
                   {activeTab === 'customers' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setActiveTab('services');
+                    setNavMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                    activeTab === 'services'
+                      ? 'bg-[#F7FEE7] text-[#3F6212]'
+                      : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Smartphone className="h-3.5 w-3.5 shrink-0" />
+                    <span>Servicios</span>
+                  </span>
+                  {activeTab === 'services' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
                 </button>
 
                 {(isAdmin || permissions.viewInventory) && (
@@ -4618,25 +4626,47 @@ export default function App() {
                 )}
 
                 {(isAdmin || permissions.manageCosting) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setActiveTab('costing');
-                      setNavMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                      activeTab === 'costing'
-                        ? 'bg-[#F7FEE7] text-[#3F6212]'
-                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Calculator className="h-3.5 w-3.5 shrink-0" />
-                      <span>Costos</span>
-                    </span>
-                    {activeTab === 'costing' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('costing');
+                        setNavMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'costing'
+                          ? 'bg-[#F7FEE7] text-[#3F6212]'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Calculator className="h-3.5 w-3.5 shrink-0" />
+                        <span>Costos</span>
+                      </span>
+                      {activeTab === 'costing' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveTab('purchases');
+                        setNavMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                        activeTab === 'purchases'
+                          ? 'bg-[#F7FEE7] text-[#3F6212]'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Truck className="h-3.5 w-3.5 shrink-0" />
+                        <span>Compras y Proveedores</span>
+                      </span>
+                      {activeTab === 'purchases' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -4898,8 +4928,8 @@ export default function App() {
                               <ProductImageBox
                                 src={product.imageUrl || product.image_url}
                                 name={product.name}
-                                fit="contain"
-                                className="mb-2 aspect-[4/3] w-full rounded-xl bg-gray-50"
+                                fit="cover"
+                                className="mb-2 h-28 sm:h-32 w-full rounded-xl overflow-hidden bg-slate-100 border-0"
                               />
                             )}
                             <div className="flex items-start justify-between gap-1.5">
@@ -5083,7 +5113,9 @@ export default function App() {
             isBranchLocked={isBranchLocked}
             onLoadStock={handleLoadStock}
             onTransferStock={handleTransferStock}
-            onCreateProduct={handleCreateProduct}
+            onCreateProduct={async (params) => {
+              await handleCreateProduct(params);
+            }}
             onUpdateProduct={handleUpdateProduct}
             onDeleteProduct={handleDeleteProduct}
             onOpenBranchSettings={isAdmin ? () => setActiveTab('settings') : undefined}
@@ -5146,6 +5178,29 @@ export default function App() {
             onAddExpense={handleAddExpense}
             onUpdateExpense={handleUpdateExpense}
             onDeleteExpense={handleDeleteExpense}
+          />
+        </div>
+      )}
+
+      {activeTab === 'purchases' && activeCashier && (isAdmin || permissions.manageCosting) && (
+        <div className="flex-1 overflow-y-auto">
+          <PurchasesManager
+            products={products}
+            branches={activeBranches}
+            activeBranchId={activeBranch?.id || ''}
+            exchangeRate={exchangeRate}
+            currency={currency}
+            supplierQuotes={supplierQuotes}
+            isBranchLocked={isBranchLocked}
+            onAddSupplierQuote={handleAddSupplierQuote}
+            onDeleteSupplierQuote={handleDeleteSupplierQuote}
+            onCreateProduct={async (params) => {
+              const res = await handleCreateProduct(params);
+              return res;
+            }}
+            onLoadStock={async (params) => {
+              await handleLoadStock(params);
+            }}
           />
         </div>
       )}

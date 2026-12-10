@@ -367,10 +367,10 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
             No se encontraron clientes registrados.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {filteredCustomers.map((c) => {
               const isSelected = selectedCustomer?.id === c.id;
-              const hasDebt = (c.balanceUsd || 0) > 0;
+              const debtUsd = c.balanceUsd || 0;
               return (
                 <div
                   key={c.id}
@@ -388,36 +388,36 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                       setErrorMsg('');
                     }
                   }}
-                  className={`w-full text-left rounded-xl p-3.5 transition-all cursor-pointer border outline-none ${
+                  className={`w-full text-left rounded-lg py-2 px-3 transition-all cursor-pointer border outline-none ${
                     isSelected
-                      ? 'border-[#76B900] bg-[#F7FEE7] text-slate-900 shadow-sm ring-1 ring-[#76B900]/30'
+                      ? 'border-[#76B900] bg-[#F7FEE7] text-slate-900 shadow-2xs ring-1 ring-[#76B900]/30'
                       : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-900 truncate">{c.name}</span>
-                    <span className="text-[11px] text-slate-500 font-mono">{c.documentId || 'S/C'}</span>
+                    <span className="text-[11px] text-slate-500 font-mono shrink-0">{c.documentId || 'S/C'}</span>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>{c.phone || 'Sin teléfono'}</span>
-                    <span className={`tabular-nums ${hasDebt ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
-                      Deuda: {formatUsd(c.balanceUsd || 0)}
-                    </span>
-                  </div>
-                  {hasDebt && (
-                    <div className="mt-2 flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenPaymentModal(c);
-                        }}
-                        className="rounded bg-[#76B900] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
-                      >
-                        Cobrar
-                      </button>
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-500 truncate">{c.phone || 'Sin teléfono'}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`tabular-nums ${debtUsd > 0 ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
+                        Deuda: {formatUsd(debtUsd)}
+                      </span>
+                      {debtUsd > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenPaymentModal(c);
+                          }}
+                          className="rounded bg-[#76B900] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
+                        >
+                          Cobrar
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}

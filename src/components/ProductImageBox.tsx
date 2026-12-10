@@ -57,7 +57,7 @@ export const ProductImageBox: React.FC<ProductImageBoxProps> = ({
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedSrc(safeSrc)}
-          className={fit === 'contain' ? 'h-full w-full object-contain p-1' : 'h-full w-full object-cover'}
+          className={fit === 'contain' ? 'h-full w-full object-contain p-0.5' : 'h-full w-full object-cover block'}
         />
       ) : (
         <div
