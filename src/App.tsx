@@ -4391,7 +4391,7 @@ export default function App() {
                   ? `Cuenta nube: ${cloudUser.email} · Clic para ver cola de sincronización`
                   : 'Clic para ver cola de sincronización local'
               }
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] sm:gap-1.5 sm:px-2.5 sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 cloudSyncState === 'offline'
                   ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70'
                   : cloudSyncState === 'synced'
@@ -4414,7 +4414,7 @@ export default function App() {
                   }`}
                 />
               )}
-              <span>Cola de sincronización</span>
+              <span>Cola</span>
               <span className="font-semibold tabular-nums">
                 ({pendingSyncSummary.total})
               </span>
