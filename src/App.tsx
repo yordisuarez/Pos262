@@ -83,6 +83,7 @@ import {
 import { CustomersModule } from './components/CustomersModule';
 import { PriceCheckerView } from './components/PriceCheckerView';
 import { ProductImageBox } from './components/ProductImageBox';
+import { AppUpdateNotifier } from './components/AppUpdateNotifier';
 import { hasCatalogUrlParam, WebCatalogView } from './components/WebCatalogView';
 import { CartDecimalQtyInput, WeightQuantityModal } from './components/WeightQuantityModal';
 import { triggerFlyToCart } from './utils/flyToCart';
@@ -6074,6 +6075,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <AppUpdateNotifier />
     </div>
   );
 }

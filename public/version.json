@@ -1,0 +1,9 @@
+{
+  "version": "v1.0.0",
+  "updatedAt": "2026-12-10T13:30:00Z",
+  "changes": [
+    "Mejoras de rendimiento y sincronización en tiempo real",
+    "Optimización de tarjetas de clientes y catálogo POS",
+    "Estabilización de caché y PWA para Vercel"
+  ]
+}
