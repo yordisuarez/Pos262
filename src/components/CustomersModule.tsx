@@ -46,6 +46,13 @@ const formatTitleCase = (name?: string): string => {
     .join(' ');
 };
 
+const normalizeSearch = (value?: string): string =>
+  (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
 const normalizeWhatsAppPhone = (rawPhone?: string): string => {
   if (!rawPhone) return '';
   const cleaned = rawPhone.replace(/\D/g, '');
@@ -103,6 +110,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(customers[0]?.id || '');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'debt' | 'paid'>('all');
+  const [listFilter, setListFilter] = useState<'all' | 'debt' | 'paid'>('all');
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
 
   // Edit customer modal state
@@ -147,17 +155,50 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
   const safeRate = Number.isFinite(exchangeRate) && exchangeRate > 0 ? exchangeRate : 1;
 
-  // Filtered customers list
+  // Deuda real por cliente, calculada desde las ventas pendientes.
+  // No se usa `balanceUsd` de la ficha: es un dato duplicado que puede
+  // quedar viejo en la nube aunque las ventas ya estén pagadas.
+  const debtByCustomerId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const sale of sales) {
+      const pending = Number(sale.pendingUsd);
+      if (!sale.customerId || !Number.isFinite(pending) || pending <= 0) continue;
+      map.set(sale.customerId, round2((map.get(sale.customerId) ?? 0) + pending));
+    }
+    return map;
+  }, [sales]);
+
+  const debtOf = (customerId: string): number => debtByCustomerId.get(customerId) ?? 0;
+
+  const customersWithDebt = useMemo(
+    () => customers.filter((c) => debtOf(c.id) > 0).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customers, debtByCustomerId]
+  );
+  const totalPendingAllUsd = useMemo(
+    () => round2(customers.reduce((sum, c) => sum + debtOf(c.id), 0)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customers, debtByCustomerId]
+  );
+
+  // Filtered customers list: búsqueda sin acentos + estado, con deuda primero
   const filteredCustomers = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    if (!term) return customers;
-    return customers.filter((c) => {
-      const nameMatch = c.name.toLowerCase().includes(term);
-      const docMatch = (c.documentId || '').toLowerCase().includes(term);
-      const phoneMatch = (c.phone || '').toLowerCase().includes(term);
-      return nameMatch || docMatch || phoneMatch;
-    });
-  }, [customers, searchTerm]);
+    const term = normalizeSearch(searchTerm);
+    const termDigits = term.replace(/\D/g, '');
+    return customers
+      .filter((c) => {
+        if (listFilter === 'debt' && debtOf(c.id) <= 0) return false;
+        if (listFilter === 'paid' && debtOf(c.id) > 0) return false;
+        if (!term) return true;
+        return (
+          normalizeSearch(c.name).includes(term) ||
+          normalizeSearch(c.documentId).includes(term) ||
+          (!!termDigits && (c.phone || '').replace(/\D/g, '').includes(termDigits))
+        );
+      })
+      .sort((a, b) => debtOf(b.id) - debtOf(a.id) || a.name.localeCompare(b.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customers, searchTerm, listFilter, debtByCustomerId]);
 
   const selectedCustomer = useMemo(() => {
     if (!customers.length) return null;
@@ -179,10 +220,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
     for (const sale of customerSales) {
       totalPurchasedUsd += Math.max(0, Number(sale.totalUsd) || 0);
-      const pending = Math.max(0, Number(sale.pendingUsd) || 0);
-      if (pending > 0 || sale.saleType === 'credit') {
-        totalPendingUsd += pending > 0 ? pending : Math.max(0, (Number(sale.totalUsd) || 0) - (Number(sale.paidUsd) || 0));
-      }
+      totalPendingUsd += Math.max(0, Number(sale.pendingUsd) || 0);
     }
 
     return {
@@ -198,9 +236,8 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
   const filteredSalesHistory = useMemo(() => {
     return customerSales.filter((sale) => {
       const pending = Math.max(0, Number(sale.pendingUsd) || 0);
-      const isCreditOrPartial = sale.saleType === 'credit' || pending > 0;
-      if (historyFilter === 'debt') return isCreditOrPartial && pending > 0;
-      if (historyFilter === 'paid') return !isCreditOrPartial || pending <= 0;
+      if (historyFilter === 'debt') return pending > 0;
+      if (historyFilter === 'paid') return pending <= 0;
       return true;
     });
   }, [customerSales, historyFilter]);
@@ -231,6 +268,9 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
         phone: editPhone.trim().slice(0, 30),
         notes: editNotes.trim().slice(0, 500),
       });
+      if (navigator.onLine) {
+        await processSyncQueue({ userId: cloudUserId || undefined, pullFromCloud: true });
+      }
       if (onRefreshData) await onRefreshData();
       setIsEditing(false);
     } catch (err: any) {
@@ -242,7 +282,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
   const handleRequestDelete = (c: Customer) => {
     setErrorMsg('');
-    if (customerMetrics.totalPendingUsd > 0 || c.balanceUsd > 0) {
+    if (debtOf(c.id) > 0) {
       setErrorMsg('No se puede eliminar este cliente porque tiene deuda pendiente. Debe saldar su cuenta primero.');
       return;
     }
@@ -251,7 +291,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
   const handleConfirmDelete = async (c: Customer) => {
     setErrorMsg('');
-    if (customerMetrics.totalPendingUsd > 0 || c.balanceUsd > 0) {
+    if (debtOf(c.id) > 0) {
       setConfirmDeleteId(null);
       setErrorMsg('No se puede eliminar este cliente porque tiene deuda pendiente. Debe saldar su cuenta primero.');
       return;
@@ -294,7 +334,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
   const handleOpenPaymentModal = (c: Customer) => {
     setPaymentCustomer(c);
-    const debtVes = round2((c.balanceUsd || 0) * safeRate);
+    const debtVes = round2(debtOf(c.id) * safeRate);
     setPaymentAmountVesInput(debtVes > 0 ? debtVes.toFixed(2) : '0.00');
     setPaymentMethod('Pago Móvil');
     setPaymentReference('');
@@ -312,6 +352,15 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
       return;
     }
     const paidUsd = round2(paidVes / safeRate);
+    const currentDebtUsd = debtOf(paymentCustomer.id);
+    if (currentDebtUsd <= 0) {
+      setErrorMsg('Este cliente ya está al día: no tiene deuda pendiente en sus ventas.');
+      return;
+    }
+    if (paidUsd > round2(currentDebtUsd + 0.01)) {
+      setErrorMsg(`El abono supera la deuda pendiente de ${formatUsd(currentDebtUsd)}.`);
+      return;
+    }
 
     try {
       const now = new Date().toISOString();
@@ -362,15 +411,24 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
       });
       const newBalance = round2(Math.max(0, totalPending));
 
-      const queueItems = updatedSalesUpdates.map((u) =>
+      const queueItems = [
+        ...updatedSalesUpdates.map((u) =>
+          buildSyncQueueItem({
+            entityType: 'sale',
+            entityId: u.saleId,
+            operation: 'update',
+            summary: `Abono FIFO cliente ${paymentCustomer.name}`,
+            timestamp: now,
+          })
+        ),
         buildSyncQueueItem({
-          entityType: 'sale',
-          entityId: u.saleId,
+          entityType: 'customer',
+          entityId: paymentCustomer.id,
           operation: 'update',
-          summary: `Abono FIFO cliente ${paymentCustomer.name}`,
+          summary: `Saldo cliente ${paymentCustomer.name} tras abono`,
           timestamp: now,
-        })
-      );
+        }),
+      ];
 
       await db.transaction('rw', [db.sales, db.customers, db.syncQueue], async () => {
         for (const u of updatedSalesUpdates) {
@@ -399,6 +457,8 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
         const syncRes = await processSyncQueue({ userId: cloudUserId || undefined, pullFromCloud: true });
         if (!syncRes.ok) {
           setErrorMsg(`Abono guardado localmente, pero falló la sincronización con Supabase: ${syncRes.errorMessage || 'Verifique su conexión'}. Se reintentará.`);
+        } else if (onRefreshData) {
+          await onRefreshData();
         }
       }
 
@@ -450,6 +510,25 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
           </button>
         </div>
 
+        {/* Resumen calculado desde las ventas pendientes, no desde la ficha */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 sm:p-3">
+            <p className="text-[11px] font-semibold text-amber-700">Saldo total pendiente</p>
+            <p className="tabular-nums text-base sm:text-lg font-black text-slate-900">{formatUsd(totalPendingAllUsd)}</p>
+            <p className="tabular-nums text-[11px] text-slate-500">{formatVes(totalPendingAllUsd * safeRate)}</p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-2.5 sm:p-3">
+            <p className="text-[11px] font-semibold text-slate-500">Con deuda</p>
+            <p className="tabular-nums text-base sm:text-lg font-black text-amber-700">{customersWithDebt}</p>
+            <p className="text-[11px] text-slate-500">de {customers.length} clientes</p>
+          </div>
+          <div className="rounded-lg border border-[#76B900]/40 bg-[#F7FEE7] p-2.5 sm:p-3">
+            <p className="text-[11px] font-semibold text-[#3F6212]">Al día</p>
+            <p className="tabular-nums text-base sm:text-lg font-black text-[#3F6212]">{customers.length - customersWithDebt}</p>
+            <p className="text-[11px] text-slate-500">sin deuda pendiente</p>
+          </div>
+        </div>
+
         {/* Search Bar */}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -462,16 +541,43 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
           />
         </div>
 
+        <div className="flex items-center gap-1.5" role="group" aria-label="Filtrar clientes por estado">
+          {([
+            ['all', `Todos (${customers.length})`],
+            ['debt', `Con deuda (${customersWithDebt})`],
+            ['paid', `Al día (${customers.length - customersWithDebt})`],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setListFilter(value)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer border ${
+                listFilter === value
+                  ? value === 'debt'
+                    ? 'bg-amber-500 border-amber-500 text-white'
+                    : 'bg-[#76B900] border-[#76B900] text-slate-950'
+                  : 'bg-white border-slate-200 text-slate-600 hover:border-[#76B900]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          {(searchTerm || listFilter !== 'all') && (
+            <span className="text-[11px] text-slate-500">{filteredCustomers.length} resultado{filteredCustomers.length === 1 ? '' : 's'}</span>
+          )}
+        </div>
+
         {/* Customer Cards Grid */}
         {filteredCustomers.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
-            No se encontraron clientes registrados.
+            No se encontraron clientes con ese filtro o búsqueda.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
             {filteredCustomers.map((c) => {
               const isSelected = selectedCustomer?.id === c.id;
-              const debtUsd = c.balanceUsd || 0;
+              const debtUsd = debtOf(c.id);
+              const overLimit = debtUsd > 0 && c.creditLimitUsd > 0 && debtUsd > c.creditLimitUsd;
               const displayName = formatTitleCase(c.name);
               return (
                 <div
@@ -490,7 +596,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                       setErrorMsg('');
                     }
                   }}
-                  className={`w-full text-left rounded-xl p-2.5 sm:p-3 transition-all cursor-pointer border outline-none space-y-2 ${
+                  className={`w-full text-left rounded-xl p-2.5 sm:p-3 transition-all cursor-pointer border border-l-4 outline-none space-y-2 ${debtUsd > 0 ? (overLimit ? 'border-l-red-500' : 'border-l-amber-400') : 'border-l-[#76B900]'} ${
                     isSelected
                       ? 'border-[#76B900] bg-[#F7FEE7] shadow-2xs ring-1 ring-[#76B900]/30'
                       : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
@@ -506,24 +612,29 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                     <span className="text-slate-500 truncate">{c.phone || 'Sin teléfono'}</span>
                     <div className="flex items-center gap-2 shrink-0">
                       {debtUsd > 0 ? (
-                        <span className="tabular-nums font-bold text-amber-700 text-xs">
-                          {formatUsd(debtUsd)}
+                        <span className="text-right">
+                          <span className={`block tabular-nums font-bold text-xs ${overLimit ? 'text-red-600' : 'text-amber-700'}`}>
+                            {formatUsd(debtUsd)}
+                          </span>
+                          <span className="block tabular-nums text-[10px] text-slate-500">{formatVes(debtUsd * safeRate)}</span>
                         </span>
                       ) : (
-                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                        <span className="rounded-full bg-[#F7FEE7] border border-[#76B900]/40 px-2 py-0.5 text-[11px] font-semibold text-[#3F6212]">
                           Al día
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenPaymentModal(c);
-                        }}
-                        className="px-2.5 py-1 text-xs font-medium rounded-md bg-[#76B900] text-slate-950 hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
-                      >
-                        Cobrar
-                      </button>
+                      {debtUsd > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenPaymentModal(c);
+                          }}
+                          className="px-2.5 py-1 text-xs font-bold rounded-md bg-[#76B900] text-slate-950 hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
+                        >
+                          Cobrar
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -565,7 +676,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
               </div>
 
               <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-                {selectedCustomer.balanceUsd > 0 && (
+                {debtOf(selectedCustomer.id) > 0 && (
                   <button
                     type="button"
                     onClick={() => handleOpenPaymentModal(selectedCustomer)}
@@ -698,7 +809,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                 {filteredSalesHistory.map((sale) => {
                   const isExpanded = expandedSaleId === sale.id;
                   const pending = Math.max(0, Number(sale.pendingUsd) || 0);
-                  const isDebt = sale.saleType === 'credit' || pending > 0;
+                  const isDebt = pending > 0;
 
                   return (
                     <div
@@ -714,7 +825,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                                 isDebt ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                               }`}
                             >
-                              {isDebt ? 'Crédito / Pendiente' : 'Pagada'}
+                              {isDebt ? 'Con saldo pendiente' : 'Pagada'}
                             </span>
                           </div>
                           <div className="flex items-center gap-3 text-xs text-slate-500">
@@ -881,11 +992,11 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-mono tabular-nums space-y-1">
                   <div className="flex justify-between text-xs text-slate-600 font-sans">
                     <span>Deuda actual pendiente:</span>
-                    <span className="font-bold text-amber-700">{formatUsd(paymentCustomer.balanceUsd || 0)}</span>
+                    <span className="font-bold text-amber-700">{formatUsd(debtOf(paymentCustomer.id))}</span>
                   </div>
                   <div className="flex justify-between text-xs text-slate-600 font-sans">
                     <span>Equivalente en Bolívares:</span>
-                    <span className="font-bold text-slate-900">{formatVes((paymentCustomer.balanceUsd || 0) * safeRate)}</span>
+                    <span className="font-bold text-slate-900">{formatVes(debtOf(paymentCustomer.id) * safeRate)}</span>
                   </div>
                 </div>
 
