@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, Sparkles, X } from 'lucide-react';
+import { formatShortVersion, isRemoteVersionNewer } from '../services/syncMerge';
 
 interface VersionInfo {
   version: string;
@@ -32,7 +33,7 @@ export const AppUpdateNotifier: React.FC = () => {
           setCurrentVersion(data.version);
         } else {
           setCurrentVersion(storedBase);
-          if (data.version !== storedBase) {
+          if (isRemoteVersionNewer(storedBase, data.version)) {
             setRemoteVersionInfo(data);
             setHasUpdate(true);
           }
@@ -82,14 +83,14 @@ export const AppUpdateNotifier: React.FC = () => {
         type="button"
         onClick={() => (hasUpdate ? setIsModalOpen(true) : checkForUpdates())}
         title={hasUpdate ? `Nueva versión ${remoteVersionInfo?.version} disponible` : `Versión actual ${currentVersion} (Al día)`}
-        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+        className={`inline-flex max-w-[76px] items-center gap-1 overflow-hidden rounded-md border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           hasUpdate
             ? 'border-amber-400 bg-amber-50 text-amber-900 animate-pulse hover:bg-amber-100'
             : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
         }`}
       >
         <Sparkles className={`h-3 w-3 shrink-0 ${hasUpdate ? 'text-amber-600' : 'text-slate-400'}`} />
-        <span>{hasUpdate ? remoteVersionInfo?.version : currentVersion}</span>
+        <span className="truncate">{formatShortVersion(hasUpdate ? remoteVersionInfo?.version ?? currentVersion : currentVersion)}</span>
       </button>
 
       {/* Update Changelog Modal */}
