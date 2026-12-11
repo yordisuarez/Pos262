@@ -1,1 +1,9 @@
-{"changes":["Reparación automática del saldo de clientes desde sus ventas","Apartado Clientes reorganizado con filtro Todos / Con deuda / Al día","Saldo total pendiente correcto, igual que en el carrito"],"updatedAt":"2026-12-11T19:30:00Z","version":"v1.0.1"}
+{
+  "version": "v1.0.021065",
+  "updatedAt": "2026-12-11T20:31:05.158Z",
+  "changes": [
+    "Despliegue automático de build v1.0.021065",
+    "Optimización de sincronización y rendimiento en tiempo real",
+    "Soporte seguro PWA y conservación de datos locales"
+  ]
+}

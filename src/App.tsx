@@ -864,7 +864,7 @@ export default function App() {
           } else if (mode === 'manual') {
             showTemporarySyncNotice('Todo está sincronizado con Supabase.');
           }
-        } else if (result.reason === 'error') {
+        } else if (result.reason === 'error' || result.reason === 'update-required') {
           setLastSyncError(result.errorMessage || 'No se pudo conectar con Supabase.');
           if (mode === 'manual') {
             showTemporarySyncNotice(
@@ -3182,10 +3182,9 @@ export default function App() {
       const barcodeNorm = product.barcode ? product.barcode.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") : '';
 
       const matchesSearch = q ? (nameNorm.includes(q) || skuNorm.includes(q) || barcodeNorm.includes(q)) : true;
-      if (q) {
-        return matchesSearch;
-      }
+      if (!matchesSearch) return false;
 
+      // Ocultar Agotados se respeta también cuando se está buscando.
       if (hideOutOfStock && stock <= 0) return false;
       const matchesCategory =
         selectedCategory === 'Todos' || product.category === selectedCategory;

@@ -6,6 +6,11 @@ import {
   writeFullWipeLocalMarker,
 } from '../db/posDb';
 import { getSafeSession, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  decidePush,
+  isRemoteVersionNewer,
+  shouldApplyCloudRecord,
+} from './syncMerge';
 import type {
   Branch,
   BusinessSettings,
@@ -51,7 +56,7 @@ export interface SyncProcessResult {
   pulledCount: number;
   syncedCount: number;
   syncedAt: string | null;
-  reason?: 'offline' | 'unauthenticated' | 'empty' | 'error';
+  reason?: 'offline' | 'unauthenticated' | 'empty' | 'error' | 'update-required';
   errorMessage?: string;
   breakdown: {
     sales: number;
@@ -365,6 +370,22 @@ async function repairCustomerBalancesFromSales(userId: string, now: string): Pro
   return repaired.length;
 }
 
+
+function localTableForEntity(entityType: SyncEntityType): any | null {
+  switch (entityType) {
+    case 'branch': return db.branches;
+    case 'cashier': return db.cashiers;
+    case 'product': return db.products;
+    case 'customer': return db.customers;
+    case 'sale': return db.sales;
+    case 'shift': return db.shifts;
+    case 'stockTransfer': return db.stockTransfers;
+    case 'supplierQuote': return db.supplierQuotes;
+    case 'expense': return db.expenses;
+    default: return null;
+  }
+}
+
 async function mergePulledRecordsIntoIndexedDB(
   cloudRows: CloudSyncRecordRow[],
   syncedAt: string,
@@ -396,63 +417,21 @@ async function mergePulledRecordsIntoIndexedDB(
         const cloudUpdatedAt = row.updated_at || syncedAt;
 
         if (row.deleted) {
-          switch (row.entity_type) {
-            case 'branch':
-              if (await db.branches.get(row.record_id)) {
-                await db.branches.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'cashier':
-              if (await db.cashiers.get(row.record_id)) {
-                await db.cashiers.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'product':
-              if (await db.products.get(row.record_id)) {
-                await db.products.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'customer':
-              if (await db.customers.get(row.record_id)) {
-                await db.customers.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'sale':
-              if (await db.sales.get(row.record_id)) {
-                await db.sales.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'shift':
-              if (await db.shifts.get(row.record_id)) {
-                await db.shifts.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'stockTransfer':
-              if (await db.stockTransfers.get(row.record_id)) {
-                await db.stockTransfers.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'supplierQuote':
-              if (await db.supplierQuotes.get(row.record_id)) {
-                await db.supplierQuotes.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            case 'expense':
-              if (await db.expenses.get(row.record_id)) {
-                await db.expenses.delete(row.record_id);
-                mergedCount += 1;
-              }
-              break;
-            default:
-              break;
+          const table = localTableForEntity(row.entity_type);
+          if (table) {
+            const local = await table.get(row.record_id);
+            if (
+              local &&
+              shouldApplyCloudRecord({
+                cloudUpdatedAt,
+                cloudDeleted: true,
+                localUpdatedAt: getRecordTimestamp(local),
+                localSyncStatus: local.syncStatus,
+              })
+            ) {
+              await table.delete(row.record_id);
+              mergedCount += 1;
+            }
           }
           continue;
         }
@@ -491,11 +470,11 @@ async function mergePulledRecordsIntoIndexedDB(
             | undefined
         ): boolean => {
           if (!local) return true;
-          const localTs = getRecordTimestamp(local);
-          if (local.syncStatus === 'pending') {
-            return cloudUpdatedAt > localTs;
-          }
-          return cloudUpdatedAt > localTs;
+          return shouldApplyCloudRecord({
+            cloudUpdatedAt,
+            localUpdatedAt: getRecordTimestamp(local),
+            localSyncStatus: local.syncStatus,
+          });
         };
 
         switch (row.entity_type) {
@@ -596,6 +575,67 @@ async function mergePulledRecordsIntoIndexedDB(
   return mergedCount;
 }
 
+interface VersionGate {
+  blocked: boolean;
+  localVersion?: string;
+  remoteVersion?: string;
+}
+
+/**
+ * Una versión vieja no sube datos. La versión local es la guardada en
+ * `pos_app_base_version` cuando el usuario aceptó la última actualización
+ * (ver AppUpdateNotifier); la remota es la de `/version.json` publicado.
+ * Primer arranque (sin versión guardada): se guarda la remota y no se
+ * bloquea. Si no se puede leer version.json, no se bloquea: la protección
+ * de bajar/comparar antes de subir sigue aplicando.
+ */
+async function checkVersionGate(): Promise<VersionGate> {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+      return { blocked: false };
+    }
+    const storedBase = localStorage.getItem('pos_app_base_version');
+    const res = await fetch(`/version.json?t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache' },
+    });
+    if (!res.ok) return { blocked: false, localVersion: storedBase ?? undefined };
+    const data = (await res.json()) as { version?: string };
+    const remoteVersion = data?.version;
+    if (!remoteVersion) return { blocked: false, localVersion: storedBase ?? undefined };
+    if (!storedBase) {
+      localStorage.setItem('pos_app_base_version', remoteVersion);
+      return { blocked: false, localVersion: remoteVersion, remoteVersion };
+    }
+    return {
+      blocked: isRemoteVersionNewer(storedBase, remoteVersion),
+      localVersion: storedBase,
+      remoteVersion,
+    };
+  } catch {
+    return { blocked: false };
+  }
+}
+
+async function fetchCloudRows(userId: string): Promise<CloudSyncRecordRow[]> {
+  const { data, error } = await supabase
+    .from('sync_records')
+    .select('user_id, entity_type, record_id, payload, deleted, updated_at')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as CloudSyncRecordRow[];
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => key !== 'syncStatus' && key !== 'syncedAt')
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([key, val]) => `${JSON.stringify(key)}:${stableStringify(val)}`).join(',')}}`;
+}
+
 async function executeSyncQueue(options?: {
   userId?: string | null;
   pullFromCloud?: boolean;
@@ -632,28 +672,59 @@ async function executeSyncQueue(options?: {
   const now = new Date().toISOString();
 
   try {
-    // If a full data wipe occurred while offline, purge remote Supabase records FIRST before pulling
     const [pendingFullWipeEntry, fullWipeAtEntry] = await Promise.all([
       db.settings.get('pendingFullCloudWipe'),
       db.settings.get('fullDataWipeAt'),
     ]);
+    const fullWipeAt = fullWipeAtEntry?.value ?? null;
 
+    // 0. Versión vieja: no sube nada. Solo baja lo nuevo de la nube para
+    // ponerse al día; el trabajo local pendiente se conserva en IndexedDB
+    // y se sincroniza después de actualizar la aplicación.
+    const gate = await checkVersionGate();
+    if (gate.blocked) {
+      let pulledCount = 0;
+      if (pendingFullWipeEntry?.value !== 'true') {
+        const cloudRows = await fetchCloudRows(userId);
+        pulledCount = await mergePulledRecordsIntoIndexedDB(cloudRows, now, userId, fullWipeAt);
+      }
+      return {
+        ok: false,
+        pushedCount: 0,
+        pulledCount,
+        syncedCount: pulledCount,
+        syncedAt: null,
+        reason: 'update-required',
+        errorMessage: `Hay una versión nueva (${gate.remoteVersion}). Actualiza la aplicación antes de sincronizar; tu trabajo local queda guardado en este dispositivo.`,
+        breakdown: emptyBreakdown,
+      };
+    }
+
+    // Borrado total intencional pendiente: se aplica antes de bajar, como antes.
     if (pendingFullWipeEntry?.value === 'true') {
       const { error: remoteWipeError } = await supabase
         .from('sync_records')
         .delete()
         .eq('user_id', userId)
         .in('entity_type', FULL_WIPE_ENTITY_TYPES);
-
-      if (remoteWipeError) {
-        throw new Error(remoteWipeError.message);
-      }
-
+      if (remoteWipeError) throw new Error(remoteWipeError.message);
       await db.settings.delete('pendingFullCloudWipe');
     }
 
-    const fullWipeAt = fullWipeAtEntry?.value ?? null;
+    // 1. Bajar y comparar ANTES de subir. Esto es lo que evita que una
+    // copia vieja pise un pago, una desactivación o una eliminación nueva.
+    // Los registros nuevos creados sin conexión no están en la nube, así
+    // que el merge no los toca: se conservan y suben en el paso 2.
+    const cloudRows = await fetchCloudRows(userId);
+    const cloudByRecordId = new Map(cloudRows.map((row) => [row.record_id, row]));
+    let pulledCount = 0;
+    if (cloudRows.length > 0) {
+      pulledCount += await mergePulledRecordsIntoIndexedDB(cloudRows, now, userId, fullWipeAt);
+    }
 
+    // 2. Releer pendientes DESPUÉS del merge: los pendientes viejos que la
+    // nube ya superó quedaron reemplazados por la copia nueva y ya no
+    // figuran como pendientes, así que no se vuelven a subir.
     const [
       pendingSales,
       pendingShifts,
@@ -680,8 +751,7 @@ async function executeSyncQueue(options?: {
       getLocalBusinessSettings(),
     ]);
 
-    const rowsToPush: CloudSyncRecordRow[] = [];
-
+    const candidateRows: CloudSyncRecordRow[] = [];
     const appendPending = <
       T extends { id: string; updatedAt?: string; createdAt?: string; openedAt?: string },
     >(
@@ -689,7 +759,7 @@ async function executeSyncQueue(options?: {
       items: T[]
     ) => {
       items.forEach((item) => {
-        rowsToPush.push({
+        candidateRows.push({
           user_id: userId,
           entity_type: entityType,
           record_id: item.id,
@@ -716,12 +786,12 @@ async function executeSyncQueue(options?: {
     appendPending('supplierQuote', pendingQuotes);
     appendPending('expense', pendingExpenses);
 
-    // Push explicit delete tombstones tracked in syncQueue (sorted oldest->newest so latest wins)
+    // Tombstones de borrado: solo suben si el borrado es más nuevo que la nube.
     [...pendingQueue]
       .filter((item) => item.operation === 'delete' && item.entityType !== 'businessSettings')
       .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
       .forEach((item) => {
-        rowsToPush.push({
+        candidateRows.push({
           user_id: userId,
           entity_type: item.entityType,
           record_id: item.entityId,
@@ -731,34 +801,58 @@ async function executeSyncQueue(options?: {
         });
       });
 
-    const deduplicatedRowsToPush = deduplicateSyncRows(rowsToPush);
-
-    // 1. Push deduplicated pending sync_records to Supabase via upsert
-    let confirmedRowsPushed = 0;
-    if (deduplicatedRowsToPush.length > 0) {
-      confirmedRowsPushed = await upsertSyncRecordsInBatches(deduplicatedRowsToPush, userId);
+    // Anti-entropía: registros locales ya marcados sincronizados pero más
+    // nuevos que la nube y con contenido distinto se re-suben, para reparar
+    // una nube que quedó vieja. En la primera sincronización (nube vacía)
+    // se siembra todo lo local, como antes.
+    const allLocalRows = deduplicateSyncRows(await buildAllLocalSyncRows(userId, now));
+    for (const row of allLocalRows) {
+      const cloud = cloudByRecordId.get(row.record_id);
+      if (!cloud) {
+        if (cloudRows.length === 0 || options?.reconcileMissingLocal) {
+          candidateRows.push(row);
+        }
+        continue;
+      }
+      if (
+        row.updated_at > cloud.updated_at &&
+        !cloud.deleted &&
+        stableStringify(row.payload) !== stableStringify(cloud.payload)
+      ) {
+        candidateRows.push(row);
+      }
     }
 
-    // 2. Sync business_settings (upsert local changes or pull newer cloud settings)
+    // Solo se sube lo nuevo o lo más nuevo que la nube. Lo demás se descarta
+    // como copia vieja: gana la nube y no se pisa nada.
+    const deduplicatedCandidates = deduplicateSyncRows(candidateRows);
+    const rowsToPush = deduplicatedCandidates.filter((row) => {
+      const decision = decidePush(row.updated_at, cloudByRecordId.get(row.record_id));
+      return decision === 'push-new' || decision === 'push-newer';
+    });
+    const discardedStaleRows = deduplicatedCandidates.filter(
+      (row) => !rowsToPush.includes(row)
+    );
+
+    let confirmedRowsPushed = 0;
+    if (rowsToPush.length > 0) {
+      confirmedRowsPushed = await upsertSyncRecordsInBatches(rowsToPush, userId);
+    }
+
+    // 3. Configuración del negocio con la misma regla: solo sube si es más
+    // nueva que la nube; si la nube es más nueva, baja.
     const { data: cloudSettingsData, error: cloudSettingsError } = await supabase
       .from('business_settings')
       .select('user_id, business_name, rif, phone, address, exchange_rate, updated_at')
       .eq('user_id', userId)
       .maybeSingle();
-
-    if (cloudSettingsError) {
-      throw new Error(cloudSettingsError.message);
-    }
+    if (cloudSettingsError) throw new Error(cloudSettingsError.message);
 
     const cloudSettings = cloudSettingsData as CloudBusinessSettingsRow | null;
     let settingsPushed = false;
     let settingsPulled = false;
 
-    if (
-      !cloudSettings ||
-      localSettings.syncStatus === 'pending' ||
-      localSettings.updatedAt > cloudSettings.updated_at
-    ) {
+    if (!cloudSettings || localSettings.updatedAt > cloudSettings.updated_at) {
       const { error: upsertSettingsError } = await supabase.from('business_settings').upsert(
         {
           user_id: userId,
@@ -771,14 +865,8 @@ async function executeSyncQueue(options?: {
         },
         { onConflict: 'user_id' }
       );
-      if (upsertSettingsError) {
-        throw new Error(upsertSettingsError.message);
-      }
-      await saveLocalBusinessSettings({
-        ...localSettings,
-        syncStatus: 'synced',
-        syncedAt: now,
-      });
+      if (upsertSettingsError) throw new Error(upsertSettingsError.message);
+      await saveLocalBusinessSettings({ ...localSettings, syncStatus: 'synced', syncedAt: now });
       settingsPushed = localSettings.syncStatus === 'pending' || !cloudSettings;
     } else if (cloudSettings.updated_at > localSettings.updatedAt) {
       const parsedCloudRate = Number(cloudSettings.exchange_rate);
@@ -786,7 +874,6 @@ async function executeSyncQueue(options?: {
         Number.isFinite(parsedCloudRate) && parsedCloudRate > 0
           ? parsedCloudRate
           : localSettings.exchangeRate;
-
       await saveLocalBusinessSettings({
         businessName: cloudSettings.business_name || localSettings.businessName,
         rif: cloudSettings.rif ?? '',
@@ -798,13 +885,15 @@ async function executeSyncQueue(options?: {
         syncedAt: now,
       });
       settingsPulled = true;
+      pulledCount += 1;
+    } else if (localSettings.syncStatus === 'pending') {
+      await saveLocalBusinessSettings({ ...localSettings, syncStatus: 'synced', syncedAt: now });
     }
 
-    // 3. Mark pushed local records and queue items as synced in IndexedDB
-    const hasPendingLocalWrites =
-      rowsToPush.length > 0 || pendingQueue.length > 0 || settingsPushed;
-
-    if (hasPendingLocalWrites) {
+    // 4. Marcar sincronizado solo lo subido o descartado por viejo, y solo
+    // si nadie lo volvió a tocar mientras sincronizaba.
+    const settledRows = [...rowsToPush, ...discardedStaleRows].filter((row) => !row.deleted);
+    if (settledRows.length > 0 || pendingQueue.length > 0) {
       await db.transaction(
         'rw',
         [
@@ -821,80 +910,25 @@ async function executeSyncQueue(options?: {
           db.settings,
         ],
         async () => {
-          await Promise.all([
-            ...pendingSales.map((r) => db.sales.update(r.id, { syncStatus: 'synced', syncedAt: now })),
-            ...pendingShifts.map((r) => db.shifts.update(r.id, { syncStatus: 'synced', syncedAt: now })),
-            ...pendingTransfers.map((r) =>
-              db.stockTransfers.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingExpenses.map((r) =>
-              db.expenses.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingCustomers.map((r) =>
-              db.customers.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingProducts.map((r) =>
-              db.products.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingBranches.map((r) =>
-              db.branches.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingCashiers.map((r) =>
-              db.cashiers.update(r.id, { userId, syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingQuotes.map((r) =>
-              db.supplierQuotes.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            ...pendingQueue.map((r) =>
-              db.syncQueue.update(r.id, { syncStatus: 'synced', syncedAt: now })
-            ),
-            db.settings.put({ key: 'lastSyncedAt', value: now }),
-          ]);
+          for (const row of settledRows) {
+            const table = localTableForEntity(row.entity_type);
+            if (!table) continue;
+            const current = await table.get(row.record_id);
+            if (current && getRecordTimestamp(current) === row.updated_at) {
+              await table.update(row.record_id, { syncStatus: 'synced', syncedAt: now });
+            }
+          }
+          await Promise.all(
+            pendingQueue.map((item) =>
+              db.syncQueue.update(item.id, { syncStatus: 'synced', syncedAt: now })
+            )
+          );
+          await db.settings.put({ key: 'lastSyncedAt', value: now });
         }
       );
     }
 
-    // 4. Pull remote records from Supabase and merge into IndexedDB
-    let pulledCount = settingsPulled ? 1 : 0;
-    let reconciledPushed = 0;
-
-    if (options?.pullFromCloud !== false) {
-      const { data: cloudRecordsData, error: pullError } = await supabase
-        .from('sync_records')
-        .select('user_id, entity_type, record_id, payload, deleted, updated_at')
-        .eq('user_id', userId)
-        .order('updated_at', { ascending: true });
-
-      if (pullError) {
-        throw new Error(pullError.message);
-      }
-
-      const cloudRows = (cloudRecordsData ?? []) as CloudSyncRecordRow[];
-
-      if (cloudRows.length === 0) {
-        // First sync for a brand-new cloud account: upload full deduplicated local dataset
-        const seedRows = deduplicateSyncRows(await buildAllLocalSyncRows(userId, now));
-        if (seedRows.length > 0) {
-          reconciledPushed = await upsertSyncRecordsInBatches(seedRows, userId);
-        }
-      } else {
-        pulledCount += await mergePulledRecordsIntoIndexedDB(cloudRows, now, userId, fullWipeAt);
-
-        // On manual sync or reconciliation, also upload any pre-existing local records absent from cloud
-        if (options?.reconcileMissingLocal) {
-          const cloudKeySet = new Set(cloudRows.map((r) => `${r.user_id || userId}:${r.record_id}`));
-          const allLocalRows = deduplicateSyncRows(await buildAllLocalSyncRows(userId, now));
-          const missingOnCloud = allLocalRows.filter(
-            (row) => !cloudKeySet.has(`${userId}:${row.record_id}`)
-          );
-          if (missingOnCloud.length > 0) {
-            reconciledPushed = await upsertSyncRecordsInBatches(missingOnCloud, userId);
-          }
-        }
-      }
-    }
-
-    // Tras bajar y mergear, la deuda real está en las ventas locales:
+    // 5. Tras bajar y mergear, la deuda real está en las ventas locales:
     // se repara cualquier saldo de cliente que haya quedado viejo.
     const repairedCustomers = await repairCustomerBalancesFromSales(userId, now);
 
@@ -909,11 +943,7 @@ async function executeSyncQueue(options?: {
       (settingsPushed ? 1 : 0) +
       pendingQueue.filter((q) => q.operation === 'delete' || q.entityType === 'product').length;
 
-    const pushedCount =
-      Math.max(confirmedRowsPushed + (settingsPushed ? 1 : 0), pendingQueue.length) +
-      reconciledPushed +
-      repairedCustomers;
-
+    const pushedCount = confirmedRowsPushed + (settingsPushed ? 1 : 0) + repairedCustomers;
     const totalSynced = pushedCount + pulledCount;
 
     return {
