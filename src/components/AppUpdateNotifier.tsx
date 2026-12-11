@@ -26,33 +26,28 @@ export const AppUpdateNotifier: React.FC = () => {
       if (!res.ok) return;
       const data: VersionInfo = await res.json();
       if (data && data.version) {
-        // If first check, store baseline
         const storedBase = localStorage.getItem('pos_app_base_version');
         if (!storedBase) {
           localStorage.setItem('pos_app_base_version', data.version);
           setCurrentVersion(data.version);
-        } else if (data.version !== storedBase && data.version !== currentVersion) {
-          setRemoteVersionInfo(data);
-          setHasUpdate(true);
+        } else {
+          setCurrentVersion(storedBase);
+          if (data.version !== storedBase) {
+            setRemoteVersionInfo(data);
+            setHasUpdate(true);
+          }
         }
       }
     } catch {
-      // Ignore network errors during polling
+      // Fallback
     }
   };
 
   useEffect(() => {
     checkForUpdates();
-
-    // Poll every 3 minutes
     const interval = setInterval(checkForUpdates, 3 * 60 * 1000);
-
-    // Check on window focus
-    const handleFocus = () => {
-      checkForUpdates();
-    };
+    const handleFocus = () => checkForUpdates();
     window.addEventListener('focus', handleFocus);
-
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
@@ -65,44 +60,53 @@ export const AppUpdateNotifier: React.FC = () => {
       if (remoteVersionInfo?.version) {
         localStorage.setItem('pos_app_base_version', remoteVersionInfo.version);
       }
-      // Clear all cache storage if available
       if (typeof caches !== 'undefined' && caches.keys) {
         const cacheKeys = await caches.keys();
         await Promise.all(cacheKeys.map((key) => caches.delete(key)));
       }
-      // Update service workers
       if ('serviceWorker' in navigator) {
         const registrations = await navigator.serviceWorker.getRegistrations();
         await Promise.all(registrations.map((reg) => reg.update()));
       }
     } catch {
-      // Proceed with reload even if cache clearing fails
+      // Proceed
     } finally {
       setIsUpdating(false);
       window.location.reload();
     }
   };
 
-  if (!hasUpdate || !remoteVersionInfo) {
-    return null;
-  }
-
   return (
     <>
-      {/* Floating Update Banner / Button */}
-      <div className="fixed bottom-4 right-4 z-50 animate-bounce">
+      {/* Discrete Build / Version Indicator Widget (Desktop) */}
+      <div className="fixed bottom-2 left-2 z-40 hidden sm:flex items-center gap-1.5 rounded-md border border-slate-200 bg-white/95 px-2 py-1 text-[10px] font-mono text-slate-500 shadow-2xs backdrop-blur-xs select-none">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#76B900]" />
+        <span>Build {currentVersion}</span>
+        {hasUpdate && remoteVersionInfo && (
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(true)}
+            className="ml-1 rounded bg-[#76B900] px-1.5 py-0.5 text-[9px] font-bold text-slate-950 hover:bg-[#65a30d] cursor-pointer"
+          >
+            Actualizar {remoteVersionInfo.version}
+          </button>
+        )}
+      </div>
+
+      {/* Discrete Build / Version Indicator Widget (Mobile) */}
+      <div className="sm:hidden fixed bottom-2 left-2 z-40">
         <button
           type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-2 rounded-full bg-[#76B900] px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg hover:bg-[#65a30d] transition-colors cursor-pointer ring-2 ring-white"
+          onClick={() => hasUpdate && setIsModalOpen(true)}
+          className="flex items-center gap-1 rounded-md border border-slate-200 bg-white/95 px-2 py-1 text-[9px] font-mono text-slate-500 shadow-2xs backdrop-blur-xs cursor-pointer"
         >
-          <Sparkles className="h-4 w-4 shrink-0" />
-          <span>Nueva actualización {remoteVersionInfo.version}</span>
+          <span className={`h-1.5 w-1.5 rounded-full ${hasUpdate ? 'bg-amber-500 animate-pulse' : 'bg-[#76B900]'}`} />
+          <span>{hasUpdate ? `Actualizar ${remoteVersionInfo?.version}` : `Build ${currentVersion}`}</span>
         </button>
       </div>
 
       {/* Update Changelog Modal */}
-      {isModalOpen && (
+      {isModalOpen && remoteVersionInfo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

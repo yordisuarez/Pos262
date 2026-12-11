@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -35,6 +35,16 @@ const formatVes = (amount: number): string =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+
+const formatTitleCase = (name?: string): string => {
+  if (!name) return '';
+  return name
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+};
 
 const normalizeWhatsAppPhone = (rawPhone?: string): string => {
   if (!rawPhone) return '';
@@ -101,6 +111,14 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
   const [editNotes, setEditNotes] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
+
+  useEffect(() => {
+    if (navigator.onLine) {
+      void processSyncQueue().then(() => {
+        if (onRefreshData) void onRefreshData();
+      });
+    }
+  }, []);
 
   // New customer modal state
   const [isCreating, setIsCreating] = useState<boolean>(false);
@@ -376,7 +394,10 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
       if (onRefreshData) await onRefreshData();
       if (navigator.onLine) {
-        await processSyncQueue();
+        const syncRes = await processSyncQueue();
+        if (!syncRes.ok) {
+          setErrorMsg('Abono guardado localmente, pero falló la sincronización con Supabase. Se reintentará automáticamente.');
+        }
       }
 
       setPaymentSuccessReceipt({
@@ -411,16 +432,16 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
       )}
 
       {/* TOP SECTION: Listado de Clientes & Search / Actions */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-[#76B900]" />
-            <h3 className="text-sm font-bold text-slate-900">Listado de Clientes ({customers.length})</h3>
+            <Users className="h-4 w-4 text-[#76B900]" />
+            <h3 className="text-xs sm:text-sm font-bold text-slate-900">Listado de Clientes ({customers.length})</h3>
           </div>
           <button
             type="button"
             onClick={() => setIsCreating(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-[#76B900] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#65a30d] cursor-pointer shadow-xs self-start sm:self-auto"
+            className="flex items-center gap-1.5 rounded-lg bg-[#76B900] px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-[#65a30d] cursor-pointer shadow-2xs self-start sm:self-auto"
           >
             <Plus className="h-4 w-4" />
             Nuevo Cliente
@@ -429,13 +450,13 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
         {/* Search Bar */}
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             placeholder="Buscar por nombre, cédula o teléfono..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-950 placeholder-slate-400 focus:border-[#76B900] focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-950 placeholder-slate-400 focus:border-[#76B900] focus:outline-none"
           />
         </div>
 
@@ -445,10 +466,11 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
             No se encontraron clientes registrados.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
             {filteredCustomers.map((c) => {
               const isSelected = selectedCustomer?.id === c.id;
               const debtUsd = c.balanceUsd || 0;
+              const displayName = formatTitleCase(c.name);
               return (
                 <div
                   key={c.id}
@@ -466,34 +488,40 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                       setErrorMsg('');
                     }
                   }}
-                  className={`w-full text-left rounded-lg py-2 px-3 transition-all cursor-pointer border outline-none ${
+                  className={`w-full text-left rounded-xl p-2.5 sm:p-3 transition-all cursor-pointer border outline-none space-y-2 ${
                     isSelected
-                      ? 'border-[#76B900] bg-[#F7FEE7] text-slate-900 shadow-2xs ring-1 ring-[#76B900]/30'
-                      : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50'
+                      ? 'border-[#76B900] bg-[#F7FEE7] shadow-2xs ring-1 ring-[#76B900]/30'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
                   }`}
                 >
+                  {/* Fila 1: Nombre (izq) y Cédula (der) */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900 truncate">{c.name}</span>
-                    <span className="text-[11px] text-slate-500 font-mono shrink-0">{c.documentId || 'S/C'}</span>
+                    <span className="text-xs font-bold text-slate-900 truncate">{displayName}</span>
+                    <span className="text-[11px] text-slate-400 font-mono shrink-0">{c.documentId || 'S/C'}</span>
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                  {/* Fila 2: Teléfono (izq) y Deuda / Al día + Cobrar (der) */}
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500 truncate">{c.phone || 'Sin teléfono'}</span>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className={`tabular-nums ${debtUsd > 0 ? 'text-amber-700 font-bold' : 'text-slate-400'}`}>
-                        Deuda: {formatUsd(debtUsd)}
-                      </span>
-                      {debtUsd > 0 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenPaymentModal(c);
-                          }}
-                          className="rounded bg-[#76B900] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
-                        >
-                          Cobrar
-                        </button>
+                      {debtUsd > 0 ? (
+                        <span className="tabular-nums font-bold text-amber-700 text-xs">
+                          {formatUsd(debtUsd)}
+                        </span>
+                      ) : (
+                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                          Al día
+                        </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenPaymentModal(c);
+                        }}
+                        className="px-2.5 py-1 text-xs font-medium rounded-md bg-[#76B900] text-slate-950 hover:bg-[#65a30d] transition-colors cursor-pointer shadow-2xs"
+                      >
+                        Cobrar
+                      </button>
                     </div>
                   </div>
                 </div>
