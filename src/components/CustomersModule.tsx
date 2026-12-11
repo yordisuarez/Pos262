@@ -85,6 +85,7 @@ interface CustomersModuleProps {
   customers: Customer[];
   sales: Sale[];
   exchangeRate: number;
+  cloudUserId?: string | null;
   onRefreshData?: () => Promise<void>;
   onAddCustomer?: (customer: Customer) => Promise<void>;
   onDeleteCustomer?: (customerId: string) => Promise<void>;
@@ -94,6 +95,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
   customers,
   sales,
   exchangeRate,
+  cloudUserId,
   onRefreshData,
   onAddCustomer,
   onDeleteCustomer,
@@ -114,11 +116,11 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
   useEffect(() => {
     if (navigator.onLine) {
-      void processSyncQueue().then(() => {
+      void processSyncQueue({ userId: cloudUserId || undefined, pullFromCloud: true }).then(() => {
         if (onRefreshData) void onRefreshData();
       });
     }
-  }, []);
+  }, [cloudUserId]);
 
   // New customer modal state
   const [isCreating, setIsCreating] = useState<boolean>(false);
@@ -394,9 +396,9 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
       if (onRefreshData) await onRefreshData();
       if (navigator.onLine) {
-        const syncRes = await processSyncQueue();
+        const syncRes = await processSyncQueue({ userId: cloudUserId || undefined, pullFromCloud: true });
         if (!syncRes.ok) {
-          setErrorMsg('Abono guardado localmente, pero falló la sincronización con Supabase. Se reintentará automáticamente.');
+          setErrorMsg(`Abono guardado localmente, pero falló la sincronización con Supabase: ${syncRes.errorMessage || 'Verifique su conexión'}. Se reintentará.`);
         }
       }
 

@@ -3799,6 +3799,11 @@ export default function App() {
               id="customer-select"
               value={selectedCustomerId}
               onChange={(e) => setSelectedCustomerId(e.target.value)}
+              onFocus={() => {
+                if (navigator.onLine) {
+                  void processSyncQueue({ userId: cloudUser?.id, pullFromCloud: true }).then(() => reloadAllData());
+                }
+              }}
               className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
             >
               <option value="">Cliente</option>
@@ -5066,6 +5071,7 @@ export default function App() {
             customers={customers}
             sales={visibleSales}
             exchangeRate={exchangeRate}
+            cloudUserId={cloudUser?.id ?? null}
             onRefreshData={async () => {
               await reloadAllData();
             }}
