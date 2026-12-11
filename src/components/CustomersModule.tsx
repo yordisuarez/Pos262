@@ -6,11 +6,14 @@ import {
   ChevronUp,
   Clock,
   DollarSign,
+  Download,
   FileText,
+  History,
   MessageCircle,
   Pencil,
   Plus,
   Receipt,
+  RotateCcw,
   Save,
   Search,
   Trash2,
@@ -18,7 +21,24 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { Customer, PaymentMethod, Sale } from '../types/pos';
+import type {
+  Branch,
+  Cashier,
+  Customer,
+  CustomerPaymentKind,
+  CustomerPaymentRecord,
+  PaymentMethod,
+  Sale,
+} from '../types/pos';
+import {
+  CUSTOMER_PAYMENT_KIND_LABELS,
+  allocatePaymentFifo,
+  buildCustomerPaymentId,
+  buildCustomerPaymentsCsv,
+  collectLegacyPayments,
+  computeReversal,
+  isReversed,
+} from '../services/customerPayments';
 import { db, updateCustomer } from '../db/posDb';
 import { buildSyncQueueItem, processSyncQueue } from '../services/syncQueue';
 
@@ -68,14 +88,15 @@ const buildPaymentReceiptText = (
   paidVes: number,
   paymentMethod: string,
   reference: string,
-  remainingBalanceUsd: number
+  remainingBalanceUsd: number,
+  extra?: { createdAt?: string; kindLabel?: string; note?: string }
 ): string => {
   return `🧾 COMPROBANTE DE PAGO / ABONO
 Cliente: ${customer.name}
 Cédula/RIF: ${customer.documentId || 'S/C'}
-Monto Abonado: ${formatUsd(paidUsd)} (${formatVes(paidVes)})
+${extra?.createdAt ? `Fecha: ${new Date(extra.createdAt).toLocaleString('es-VE')}\n` : ''}${extra?.kindLabel ? `Tipo: ${extra.kindLabel}\n` : ''}Monto Abonado: ${formatUsd(paidUsd)} (${formatVes(paidVes)})
 Método: ${paymentMethod}
-${reference ? `Referencia: ${reference}\n` : ''}Saldo Pendiente Actual: ${formatUsd(remainingBalanceUsd)}
+${reference ? `Referencia: ${reference}\n` : ''}${extra?.note ? `Nota: ${extra.note}\n` : ''}Saldo Pendiente Actual: ${formatUsd(remainingBalanceUsd)}
 ¡Gracias por su pago! - Pos 262`;
 };
 
@@ -91,6 +112,9 @@ const buildPaymentWhatsAppUrl = (phone?: string, text?: string): string => {
 interface CustomersModuleProps {
   customers: Customer[];
   sales: Sale[];
+  customerPayments?: CustomerPaymentRecord[];
+  activeCashier?: Cashier | null;
+  activeBranch?: Branch | null;
   exchangeRate: number;
   cloudUserId?: string | null;
   onRefreshData?: () => Promise<void>;
@@ -101,6 +125,9 @@ interface CustomersModuleProps {
 export const CustomersModule: React.FC<CustomersModuleProps> = ({
   customers,
   sales,
+  customerPayments = [],
+  activeCashier,
+  activeBranch,
   exchangeRate,
   cloudUserId,
   onRefreshData,
@@ -144,6 +171,10 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
   const [paymentAmountVesInput, setPaymentAmountVesInput] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Pago Móvil');
   const [paymentReference, setPaymentReference] = useState<string>('');
+  const [paymentKind, setPaymentKind] = useState<CustomerPaymentKind>('abono');
+  const [paymentNote, setPaymentNote] = useState<string>('');
+  const [reversalTarget, setReversalTarget] = useState<CustomerPaymentRecord | null>(null);
+  const [reversalReason, setReversalReason] = useState<string>('');
   const [paymentSuccessReceipt, setPaymentSuccessReceipt] = useState<{
     customer: Customer;
     paidUsd: number;
@@ -151,6 +182,9 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
     method: string;
     reference: string;
     remainingUsd: number;
+    createdAt: string;
+    kindLabel: string;
+    note: string;
   } | null>(null);
 
   const safeRate = Number.isFinite(exchangeRate) && exchangeRate > 0 ? exchangeRate : 1;
@@ -241,6 +275,32 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
       return true;
     });
   }, [customerSales, historyFilter]);
+
+  // Registro permanente de abonos del cliente seleccionado, más nuevo primero.
+  const selectedPayments = useMemo(() => {
+    if (!selectedCustomer) return [];
+    return customerPayments
+      .filter((r) => r.customerId === selectedCustomer.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [customerPayments, selectedCustomer]);
+
+  // Pagos viejos dentro de las ventas, sin registro permanente ni fecha.
+  const legacyPayments = useMemo(() => collectLegacyPayments(customerSales), [customerSales]);
+
+  const handleExportPaymentsCsv = () => {
+    if (!selectedCustomer) return;
+    const csv = buildCustomerPaymentsCsv({
+      records: selectedPayments,
+      legacy: legacyPayments.map((entry) => ({ ...entry, customerName: selectedCustomer.name })),
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `abonos-${selectedCustomer.name.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleOpenEdit = (c: Customer) => {
     setEditName(c.name);
@@ -338,6 +398,8 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
     setPaymentAmountVesInput(debtVes > 0 ? debtVes.toFixed(2) : '0.00');
     setPaymentMethod('Pago Móvil');
     setPaymentReference('');
+    setPaymentKind('abono');
+    setPaymentNote('');
     setPaymentSuccessReceipt(null);
     setErrorMsg('');
     setIsPaymentModalOpen(true);
@@ -364,55 +426,43 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
     try {
       const now = new Date().toISOString();
-      const pendingSales = sales
-        .filter((s) => s.customerId === paymentCustomer.id && (s.pendingUsd || 0) > 0)
-        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-
-      let remainingPaid = paidUsd;
-      const updatedSalesUpdates: Array<{
-        saleId: string;
-        nextPaid: number;
-        nextPending: number;
-        nextPayments: any[];
-      }> = [];
-
-      for (const sale of pendingSales) {
-        if (remainingPaid <= 0.0001) break;
-        const pendingOnSale = Math.max(0, sale.pendingUsd || (sale.totalUsd - sale.paidUsd));
-        const apply = round2(Math.min(pendingOnSale, remainingPaid));
-        if (apply > 0) {
-          remainingPaid = round2(remainingPaid - apply);
-          const nextPaid = round2((sale.paidUsd || 0) + apply);
-          const nextPending = round2(Math.max(0, pendingOnSale - apply));
-          const nextPayments = [
-            ...(sale.payments || []),
-            {
-              method: paymentMethod,
-              amountUsd: apply,
-              amountVes: round2(apply * safeRate),
-              reference: paymentReference.trim() || undefined,
-            },
-          ];
-          updatedSalesUpdates.push({
-            saleId: sale.id,
-            nextPaid,
-            nextPending,
-            nextPayments,
-          });
-        }
+      const customerSalesAll = sales.filter((sale) => sale.customerId === paymentCustomer.id);
+      const allocation = allocatePaymentFifo({ customerSales: customerSalesAll, amountUsd: paidUsd });
+      if (allocation.appliedUsd <= 0) {
+        setErrorMsg('Este cliente ya está al día: no tiene deuda pendiente en sus ventas.');
+        return;
       }
+      const newBalance = allocation.balanceAfterUsd;
+      const ledgerId = buildCustomerPaymentId(now);
+      const note = paymentNote.trim().slice(0, 300) || undefined;
 
-      const allCustomerSales = sales.filter((s) => s.customerId === paymentCustomer.id);
-      let totalPending = 0;
-      allCustomerSales.forEach((s) => {
-        const match = updatedSalesUpdates.find((u) => u.saleId === s.id);
-        const p = match ? match.nextPending : (s.pendingUsd || 0);
-        totalPending = round2(totalPending + p);
-      });
-      const newBalance = round2(Math.max(0, totalPending));
+      // Registro permanente: nace en la misma transacción que el abono.
+      // Nunca se edita ni se borra; un error se corrige con reversión.
+      const ledgerRecord: CustomerPaymentRecord = {
+        id: ledgerId,
+        customerId: paymentCustomer.id,
+        customerName: paymentCustomer.name,
+        kind: paymentKind,
+        amountUsd: allocation.appliedUsd,
+        amountVes: round2(allocation.appliedUsd * safeRate),
+        exchangeRate: safeRate,
+        method: paymentMethod,
+        reference: paymentReference.trim() || undefined,
+        note,
+        cashierId: activeCashier?.id,
+        cashierName: activeCashier?.name,
+        branchId: activeBranch?.id,
+        branchName: activeBranch?.name,
+        allocations: allocation.allocations,
+        balanceAfterUsd: newBalance,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'pending',
+        syncedAt: undefined,
+      };
 
       const queueItems = [
-        ...updatedSalesUpdates.map((u) =>
+        ...allocation.updates.map((u) =>
           buildSyncQueueItem({
             entityType: 'sale',
             entityId: u.saleId,
@@ -428,29 +478,56 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
           summary: `Saldo cliente ${paymentCustomer.name} tras abono`,
           timestamp: now,
         }),
+        buildSyncQueueItem({
+          entityType: 'customerPayment',
+          entityId: ledgerId,
+          operation: 'create',
+          summary: `${CUSTOMER_PAYMENT_KIND_LABELS[paymentKind]} cliente ${paymentCustomer.name}`,
+          timestamp: now,
+        }),
       ];
 
-      await db.transaction('rw', [db.sales, db.customers, db.syncQueue], async () => {
-        for (const u of updatedSalesUpdates) {
-          await db.sales.update(u.saleId, {
-            paidUsd: u.nextPaid,
-            pendingUsd: u.nextPending,
-            payments: u.nextPayments,
+      await db.transaction(
+        'rw',
+        [db.sales, db.customers, db.customerPayments, db.syncQueue],
+        async () => {
+          for (const u of allocation.updates) {
+            const sale = customerSalesAll.find((item) => item.id === u.saleId);
+            const applied = allocation.allocations.find((a) => a.saleId === u.saleId);
+            if (!sale || !applied) continue;
+            await db.sales.update(u.saleId, {
+              paidUsd: u.nextPaidUsd,
+              pendingUsd: u.nextPendingUsd,
+              payments: [
+                ...(sale.payments || []),
+                {
+                  method: paymentMethod,
+                  amountUsd: applied.amountUsd,
+                  amountVes: round2(applied.amountUsd * safeRate),
+                  reference: paymentReference.trim() || undefined,
+                  ledgerId,
+                  createdAt: now,
+                  kind: paymentKind,
+                  note,
+                },
+              ],
+              updatedAt: now,
+              syncStatus: 'pending',
+              syncedAt: undefined,
+            });
+          }
+          await db.customers.update(paymentCustomer.id, {
+            balanceUsd: newBalance,
             updatedAt: now,
             syncStatus: 'pending',
             syncedAt: undefined,
           });
+          await db.customerPayments.put(ledgerRecord);
+          for (const q of queueItems) {
+            await db.syncQueue.put(q);
+          }
         }
-        await db.customers.update(paymentCustomer.id, {
-          balanceUsd: newBalance,
-          updatedAt: now,
-          syncStatus: 'pending',
-          syncedAt: undefined,
-        });
-        for (const q of queueItems) {
-          await db.syncQueue.put(q);
-        }
-      });
+      );
 
       if (onRefreshData) await onRefreshData();
       if (navigator.onLine) {
@@ -464,14 +541,151 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
 
       setPaymentSuccessReceipt({
         customer: paymentCustomer,
-        paidUsd,
-        paidVes,
+        paidUsd: allocation.appliedUsd,
+        paidVes: round2(allocation.appliedUsd * safeRate),
         method: paymentMethod,
         reference: paymentReference.trim(),
         remainingUsd: newBalance,
+        createdAt: now,
+        kindLabel: CUSTOMER_PAYMENT_KIND_LABELS[paymentKind],
+        note: note || '',
       });
     } catch (err: any) {
       setErrorMsg(err?.message || 'Error al registrar el pago del cliente.');
+    }
+  };
+
+  /**
+   * Reversión de un abono: no borra ni edita el original. Crea un
+   * registro nuevo de tipo 'reversion' con motivo, reabre lo aplicado
+   * a cada venta y recalcula el saldo del cliente, todo en una
+   * transacción. El original queda visible, marcado como revertido.
+   */
+  const handleConfirmReversal = async () => {
+    if (!reversalTarget || !selectedCustomer) return;
+    const reason = reversalReason.trim().slice(0, 300);
+    if (!reason) {
+      setErrorMsg('Escribe el motivo de la reversión. Quedará guardado en el registro.');
+      return;
+    }
+    if (reversalTarget.kind === 'reversion' || isReversed(reversalTarget, customerPayments)) {
+      setErrorMsg('Este registro ya fue revertido o es una reversión. No se puede revertir otra vez.');
+      setReversalTarget(null);
+      return;
+    }
+    const customerSalesAll = sales.filter((sale) => sale.customerId === selectedCustomer.id);
+    const reversal = computeReversal({ record: reversalTarget, customerSales: customerSalesAll });
+    if (!reversal.safe) {
+      setErrorMsg(reversal.reason || 'No es seguro revertir este abono ahora.');
+      return;
+    }
+    try {
+      const now = new Date().toISOString();
+      const reversalId = buildCustomerPaymentId(now);
+      const reversalRecord: CustomerPaymentRecord = {
+        id: reversalId,
+        customerId: selectedCustomer.id,
+        customerName: selectedCustomer.name,
+        kind: 'reversion',
+        amountUsd: reversalTarget.amountUsd,
+        amountVes: reversalTarget.amountVes,
+        exchangeRate: reversalTarget.exchangeRate,
+        method: reversalTarget.method,
+        reference: reversalTarget.reference,
+        note: `Reversión de ${CUSTOMER_PAYMENT_KIND_LABELS[reversalTarget.kind]} del ${new Date(reversalTarget.createdAt).toLocaleString('es-VE')}`,
+        cashierId: activeCashier?.id,
+        cashierName: activeCashier?.name,
+        branchId: activeBranch?.id,
+        branchName: activeBranch?.name,
+        allocations: reversalTarget.allocations,
+        balanceAfterUsd: reversal.balanceAfterUsd,
+        reversalOfId: reversalTarget.id,
+        reversalReason: reason,
+        createdAt: now,
+        updatedAt: now,
+        syncStatus: 'pending',
+        syncedAt: undefined,
+      };
+      const queueItems = [
+        ...reversal.updates.map((u) =>
+          buildSyncQueueItem({
+            entityType: 'sale',
+            entityId: u.saleId,
+            operation: 'update',
+            summary: `Reversión de abono cliente ${selectedCustomer.name}`,
+            timestamp: now,
+          })
+        ),
+        buildSyncQueueItem({
+          entityType: 'customer',
+          entityId: selectedCustomer.id,
+          operation: 'update',
+          summary: `Saldo cliente ${selectedCustomer.name} tras reversión`,
+          timestamp: now,
+        }),
+        buildSyncQueueItem({
+          entityType: 'customerPayment',
+          entityId: reversalId,
+          operation: 'create',
+          summary: `Reversión de abono cliente ${selectedCustomer.name}`,
+          timestamp: now,
+        }),
+      ];
+      await db.transaction(
+        'rw',
+        [db.sales, db.customers, db.customerPayments, db.syncQueue],
+        async () => {
+          for (const u of reversal.updates) {
+            const sale = customerSalesAll.find((item) => item.id === u.saleId);
+            const applied = reversalTarget.allocations.find((a) => a.saleId === u.saleId);
+            if (!sale || !applied) continue;
+            await db.sales.update(u.saleId, {
+              paidUsd: u.nextPaidUsd,
+              pendingUsd: u.nextPendingUsd,
+              payments: [
+                ...(sale.payments || []),
+                {
+                  method: reversalTarget.method,
+                  amountUsd: round2(-applied.amountUsd),
+                  amountVes: round2(-applied.amountUsd * reversalTarget.exchangeRate),
+                  reference: reversalTarget.reference,
+                  ledgerId: reversalId,
+                  createdAt: now,
+                  kind: 'reversion' as const,
+                  note: reason,
+                },
+              ],
+              updatedAt: now,
+              syncStatus: 'pending',
+              syncedAt: undefined,
+            });
+          }
+          await db.customers.update(selectedCustomer.id, {
+            balanceUsd: reversal.balanceAfterUsd,
+            updatedAt: now,
+            syncStatus: 'pending',
+            syncedAt: undefined,
+          });
+          await db.customerPayments.put(reversalRecord);
+          for (const q of queueItems) {
+            await db.syncQueue.put(q);
+          }
+        }
+      );
+      setReversalTarget(null);
+      setReversalReason('');
+      setErrorMsg('');
+      if (onRefreshData) await onRefreshData();
+      if (navigator.onLine) {
+        const syncRes = await processSyncQueue({ userId: cloudUserId || undefined, pullFromCloud: true });
+        if (!syncRes.ok) {
+          setErrorMsg(`Reversión guardada localmente, pero falló la sincronización: ${syncRes.errorMessage || 'Verifique su conexión'}. Se reintentará.`);
+        } else if (onRefreshData) {
+          await onRefreshData();
+        }
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error al revertir el abono.');
     }
   };
 
@@ -900,6 +1114,163 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
               </div>
             )}
           </div>
+
+          {/* Historial de Abonos: registro permanente, no se borra */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <History className="h-5 w-5 text-[#76B900]" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Historial de Abonos</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Registro permanente con fecha y hora. No se borra ni se edita.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleExportPaymentsCsv}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors hover:border-[#76B900] hover:bg-slate-50 cursor-pointer self-start sm:self-auto"
+              >
+                <Download className="h-3.5 w-3.5 text-[#76B900]" />
+                Exportar CSV
+              </button>
+            </div>
+
+            {selectedPayments.length === 0 && legacyPayments.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Este cliente todavía no tiene abonos registrados.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {selectedPayments.map((record) => {
+                  const reversed = isReversed(record, customerPayments);
+                  const isReversal = record.kind === 'reversion';
+                  return (
+                    <div
+                      key={record.id}
+                      className={`rounded-lg border bg-white p-3.5 shadow-2xs ${
+                        isReversal
+                          ? 'border-red-200'
+                          : reversed
+                            ? 'border-amber-200 opacity-80'
+                            : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                                isReversal
+                                  ? 'bg-red-100 text-red-800 border border-red-200'
+                                  : record.kind === 'correccion_saldo_viejo'
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                    : 'bg-[#F7FEE7] text-[#3F6212] border border-[#76B900]/40'
+                              }`}
+                            >
+                              {CUSTOMER_PAYMENT_KIND_LABELS[record.kind]}
+                            </span>
+                            {reversed && (
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
+                                Revertido
+                              </span>
+                            )}
+                            <span className="text-xs font-bold text-slate-700">
+                              {new Date(record.createdAt).toLocaleString('es-VE')}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            {record.method}
+                            {record.reference ? ` · Ref. ${record.reference}` : ''}
+                            {record.cashierName ? ` · Cajero: ${record.cashierName}` : ''}
+                            {record.branchName ? ` · ${record.branchName}` : ''}
+                            {' · Tasa '}
+                            {record.exchangeRate.toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+                          </p>
+                          {record.note && (
+                            <p className="text-xs text-slate-600 italic">Nota: {record.note}</p>
+                          )}
+                          {record.reversalReason && (
+                            <p className="text-xs text-red-700 italic">
+                              Motivo de reversión: {record.reversalReason}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-slate-500">
+                            Aplicado a:{' '}
+                            {record.allocations
+                              .map((a) => `${a.receiptNumber} (${formatUsd(a.amountUsd)})`)
+                              .join(' · ') || 'Sin ventas aplicadas'}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between md:justify-end gap-4">
+                          <div className="text-right tabular-nums">
+                            <p
+                              className={`text-base font-black ${
+                                isReversal ? 'text-red-700' : 'text-slate-900'
+                              }`}
+                            >
+                              {isReversal ? '−' : ''}
+                              {formatUsd(record.amountUsd)}
+                            </p>
+                            <p className="text-[11px] text-slate-500">{formatVes(record.amountVes)}</p>
+                            <p className="text-[11px] font-bold text-slate-600">
+                              Saldo después: {formatUsd(record.balanceAfterUsd)}
+                            </p>
+                          </div>
+                          {!isReversal && !reversed && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReversalTarget(record);
+                                setReversalReason('');
+                                setErrorMsg('');
+                              }}
+                              className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-red-300 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Revertir
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {legacyPayments.map((entry) => (
+                  <div
+                    key={entry.key}
+                    className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3.5"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-slate-200 text-slate-700 border border-slate-300">
+                            Pago anterior
+                          </span>
+                          <span className="text-xs font-bold text-slate-500">
+                            Sin fecha registrada
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          {entry.method}
+                          {entry.reference ? ` · Ref. ${entry.reference}` : ''} · Venta{' '}
+                          {entry.receiptNumber}
+                        </p>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <p className="text-base font-black text-slate-700">
+                          {formatUsd(entry.amountUsd)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">{formatVes(entry.amountVes)}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -951,7 +1322,12 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                     paymentSuccessReceipt.paidVes,
                     paymentSuccessReceipt.method,
                     paymentSuccessReceipt.reference,
-                    paymentSuccessReceipt.remainingUsd
+                    paymentSuccessReceipt.remainingUsd,
+                    {
+                      createdAt: paymentSuccessReceipt.createdAt,
+                      kindLabel: paymentSuccessReceipt.kindLabel,
+                      note: paymentSuccessReceipt.note,
+                    }
                   )}
                 </div>
 
@@ -965,7 +1341,12 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                         paymentSuccessReceipt.paidVes,
                         paymentSuccessReceipt.method,
                         paymentSuccessReceipt.reference,
-                        paymentSuccessReceipt.remainingUsd
+                        paymentSuccessReceipt.remainingUsd,
+                        {
+                          createdAt: paymentSuccessReceipt.createdAt,
+                          kindLabel: paymentSuccessReceipt.kindLabel,
+                          note: paymentSuccessReceipt.note,
+                        }
                       )
                     )}
                     target="_blank"
@@ -1017,6 +1398,26 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                 </div>
 
                 <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de registro *</label>
+                  <select
+                    value={paymentKind}
+                    onChange={(e) => {
+                      const kind = e.target.value as CustomerPaymentKind;
+                      setPaymentKind(kind);
+                      if (kind === 'cashea_pago_comercio') setPaymentMethod('Cashea');
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-[#76B900] focus:outline-none"
+                  >
+                    <option value="abono">Abono del cliente</option>
+                    <option value="cashea_pago_comercio">Cashea ya pagó al comercio</option>
+                    <option value="correccion_saldo_viejo">Corrección de saldo viejo</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Quedará guardado con fecha y hora en el registro permanente de abonos.
+                  </p>
+                </div>
+
+                <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Método de pago *</label>
                   <select
                     value={paymentMethod}
@@ -1029,6 +1430,7 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                     <option value="Biopago">Biopago</option>
                     <option value="Efectivo Divisa $">Efectivo Divisa $</option>
                     <option value="Binance USDT">Binance USDT</option>
+                    <option value="Cashea">Cashea</option>
                   </select>
                 </div>
 
@@ -1040,6 +1442,17 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                     value={paymentReference}
                     onChange={(e) => setPaymentReference(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nota (opcional)</label>
+                  <input
+                    type="text"
+                    placeholder="Ej: Cashea ya pagó / cliente ya había pagado"
+                    value={paymentNote}
+                    onChange={(e) => setPaymentNote(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
                   />
                 </div>
 
@@ -1061,6 +1474,73 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Reversal Modal: crea un registro nuevo, no borra el original */}
+      {reversalTarget && selectedCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <RotateCcw className="h-4 w-4 text-red-600" />
+                Revertir abono de {selectedCustomer.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReversalTarget(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
+              <p className="font-extrabold">
+                {CUSTOMER_PAYMENT_KIND_LABELS[reversalTarget.kind]} de{' '}
+                {formatUsd(reversalTarget.amountUsd)} ·{' '}
+                {new Date(reversalTarget.createdAt).toLocaleString('es-VE')}
+              </p>
+              <p>
+                El registro original no se borra. Se crea una reversión con tu motivo y la deuda
+                vuelve a abrirse en las ventas aplicadas (
+                {reversalTarget.allocations.map((a) => a.receiptNumber).join(', ')}).
+              </p>
+            </div>
+            {errorMsg && (
+              <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                {errorMsg}
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Motivo de la reversión *
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: se registró dos veces por error"
+                value={reversalReason}
+                onChange={(e) => setReversalReason(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setReversalTarget(null)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmReversal()}
+                className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-red-700 cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Confirmar reversión
+              </button>
+            </div>
           </div>
         </div>
       )}

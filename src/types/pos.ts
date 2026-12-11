@@ -22,6 +22,7 @@ export type SyncEntityType =
   | 'supplierQuote'
   | 'branch'
   | 'cashier'
+  | 'customerPayment'
   | 'businessSettings';
 
 export interface ExtraChargeOption {
@@ -291,6 +292,55 @@ export interface SalePayment {
   amountUsd: number;
   amountVes: number;
   reference?: string;
+  /** Registro permanente de abono al que pertenece este pago (v1.0.4+). */
+  ledgerId?: string;
+  /** Fecha/hora del abono. Los pagos viejos no la tienen: no se inventa. */
+  createdAt?: string;
+  kind?: CustomerPaymentKind;
+  note?: string;
+}
+
+export type CustomerPaymentKind =
+  | 'abono'
+  | 'cashea_pago_comercio'
+  | 'correccion_saldo_viejo'
+  | 'reversion';
+
+export interface CustomerPaymentAllocation {
+  saleId: string;
+  receiptNumber: string;
+  amountUsd: number;
+}
+
+/**
+ * Registro permanente e inmutable de un abono/pago de cliente.
+ * Nunca se edita ni se borra: un error se corrige con un registro
+ * nuevo de tipo 'reversion' que apunta al original (reversalOfId).
+ * updatedAt es igual a createdAt siempre; solo cambia syncStatus.
+ */
+export interface CustomerPaymentRecord {
+  id: string;
+  customerId: string;
+  customerName: string;
+  kind: CustomerPaymentKind;
+  amountUsd: number;
+  amountVes: number;
+  exchangeRate: number;
+  method: PaymentMethod;
+  reference?: string;
+  note?: string;
+  cashierId?: string;
+  cashierName?: string;
+  branchId?: string;
+  branchName?: string;
+  allocations: CustomerPaymentAllocation[];
+  balanceAfterUsd: number;
+  reversalOfId?: string;
+  reversalReason?: string;
+  createdAt: string;
+  updatedAt: string;
+  syncStatus: SyncStatus;
+  syncedAt?: string;
 }
 
 export interface Sale {
