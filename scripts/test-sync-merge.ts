@@ -70,6 +70,12 @@ assert.equal(compareVersions('v1.0.2', 'v1.0.10'), -1);
 // Etiqueta corta de versión: máximo 5 caracteres.
 assert.equal(formatShortVersion('v1.0.2'), 'v1.02');
 assert.equal(formatShortVersion('v1.0.1'), 'v1.01');
+assert.equal(formatShortVersion('v1.0.3'), 'v1.03');
+// Versión larga de compilaciones viejas equivale a v1.0.2 instalada:
+// la v1.0.3 debe detectarse como actualización en esos dispositivos.
+assert.equal(formatShortVersion('v1.0.021065'), 'v1.02');
+assert.equal(isRemoteVersionNewer('v1.0.021065', 'v1.0.3'), true);
+assert.equal(isRemoteVersionNewer('v1.0.021065', 'v1.0.2'), false);
 assert.ok(formatShortVersion('v12.34.56').length <= 5);
 
 console.log('sync-merge: todos los casos pasan');

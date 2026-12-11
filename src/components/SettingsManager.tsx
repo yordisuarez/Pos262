@@ -14,7 +14,6 @@ import {
   KeyRound,
   Lock,
   LogOut,
-  Moon,
   Pencil,
   Plus,
   Power,
@@ -133,8 +132,6 @@ interface SettingsManagerProps {
   }>;
   products?: Product[];
   onUpdateProduct?: (product: Product) => Promise<void>;
-  nightMode?: boolean;
-  onToggleNightMode?: () => void;
 }
 
 export const SettingsManager: React.FC<SettingsManagerProps> = ({
@@ -172,8 +169,6 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   onResetOperationalData,
   products,
   onUpdateProduct,
-  nightMode = false,
-  onToggleNightMode,
 }) => {
   const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
   const CUSTOM_CATEGORIES_STORAGE_KEY = 'pos_262_custom_categories';
@@ -1825,42 +1820,6 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
             })}
           </ul>
         )}
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-          <Moon className="h-4 w-4 text-[#76B900]" />
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Apariencia y Tema</h2>
-            <p className="text-xs text-slate-500">
-              Personaliza el aspecto visual del punto de venta
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between py-1">
-          <div>
-            <p className="text-xs font-semibold text-slate-900">Modo nocturno</p>
-            <p className="text-[11px] text-slate-500">
-              Cambia entre el tema claro tradicional y un tema nocturno de alto contraste para ambientes oscuros.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onToggleNightMode?.()}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-              nightMode ? 'bg-[#84CC16]' : 'bg-slate-300'
-            }`}
-            role="switch"
-            aria-checked={nightMode}
-          >
-            <span
-              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                nightMode ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
