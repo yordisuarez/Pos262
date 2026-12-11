@@ -1,9 +1,9 @@
 {
-  "version": "v1.0.021065",
-  "updatedAt": "2026-12-11T20:31:05.158Z",
+  "version": "v1.0.3",
+  "updatedAt": "2026-12-11T21:17:49.000Z",
   "changes": [
-    "Despliegue automático de build v1.0.021065",
-    "Optimización de sincronización y rendimiento en tiempo real",
-    "Soporte seguro PWA y conservación de datos locales"
+    "Modo oscuro con solecito en el encabezado, para cualquier cajero",
+    "Tipografía más legible: nombres, precios y totales en negrita",
+    "Versión corta corregida: ya no se genera el número largo al compilar"
   ]
 }

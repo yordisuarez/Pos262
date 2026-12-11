@@ -16,6 +16,7 @@ import {
   History,
   Lock,
   Menu,
+  Moon,
   MessageCircle,
   Minus,
   Plus,
@@ -29,6 +30,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Store,
+  Sun,
   TrendingUp,
   Trash2,
   UserCheck,
@@ -450,6 +452,24 @@ function CartItemPriceEditor({
 }
 
 export default function App() {
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pos262_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('pos262_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // La preferencia es solo de este dispositivo.
+    }
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', darkMode ? '#10140e' : '#0f172a');
+  }, [darkMode]);
   const [isReady, setIsReady] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
@@ -4059,7 +4079,7 @@ export default function App() {
             ref={isDesktopAside ? desktopCartTargetRef : undefined}
             className="flex items-baseline justify-between border-t border-slate-200 px-0.5 pt-1.5 transition-shadow"
           >
-            <span className="text-xs font-semibold text-slate-900">Total a pagar</span>
+            <span className="text-xs font-extrabold text-slate-900">Total a pagar</span>
             <div className="text-right leading-tight tabular-nums">
               <p
                 className={`text-2xl font-bold tracking-tight ${
@@ -4456,6 +4476,20 @@ export default function App() {
               </span>
             </button>
             <AppUpdateNotifier />
+            <button
+              type="button"
+              onClick={() => setDarkMode((value) => !value)}
+              title={darkMode ? 'Modo claro' : 'Modo oscuro'}
+              aria-label={darkMode ? 'Activar modo claro' : 'Activar modo oscuro'}
+              aria-pressed={darkMode}
+              className="inline-flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            >
+              {darkMode ? (
+                <Sun className="h-4 w-4 text-amber-500" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
           </div>
         </div>
 
@@ -4971,7 +5005,7 @@ export default function App() {
                               />
                             )}
                             <div className="flex items-start justify-between gap-1.5">
-                              <h2 className="text-[13px] font-semibold leading-snug tracking-[-0.01em] text-slate-900 line-clamp-2 group-hover:text-[#3F6212] transition-colors">
+                              <h2 className="text-[13px] font-extrabold leading-snug tracking-[-0.01em] text-slate-900 line-clamp-2 group-hover:text-[#3F6212] transition-colors">
                                 {product.name}
                               </h2>
                               {inCartQty > 0 && (
@@ -4998,7 +5032,7 @@ export default function App() {
                           <div className="mt-2.5 flex items-end justify-between gap-1.5 border-t border-slate-100 pt-2 tabular-nums">
                             <div className="min-w-0">
                               <span
-                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-extrabold tabular-nums ${
                                   currency === 'VES'
                                     ? 'border-[#84CC16]/35 bg-[#F7FEE7] text-[#3F6212]'
                                     : 'border-slate-200 bg-slate-50 text-slate-900'

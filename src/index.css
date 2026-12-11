@@ -111,3 +111,186 @@
   }
 }
 
+
+/* Tipografía: negrita legible de lejos. Solo pesos, sin cambiar layout ni colores. */
+@layer base {
+  h1, h2, h3, h4 {
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+  strong, b {
+    font-weight: 800;
+  }
+  button, input, select, textarea {
+    font-family: inherit;
+  }
+}
+
+/*
+ * Modo oscuro cálido verde carbón (solecito en el encabezado).
+ * Solo recolorea superficies/textos neutros slate/blanco bajo html.dark;
+ * no toca el modo claro, ni el verde limón de marca, ni estados
+ * verde/amarillo/rojo, que conservan su significado.
+ */
+html.dark {
+  color-scheme: dark;
+  --pos-dark-bg: #10140e;
+  --pos-dark-panel: #171e14;
+  --pos-dark-panel-2: #1d261a;
+  --pos-dark-inset: #12180f;
+  --pos-dark-border: #2e3a29;
+  --pos-dark-text: #f2f5ea;
+  --pos-dark-muted: #b6c0aa;
+  --pos-dark-faint: #93a287;
+}
+html.dark,
+html.dark body,
+html.dark #root {
+  background-color: var(--pos-dark-bg);
+  color: var(--pos-dark-text);
+}
+html.dark [class~="bg-white"],
+html.dark [class~="hover:bg-white"]:hover {
+  background-color: var(--pos-dark-panel);
+}
+html.dark [class~="bg-slate-50"],
+html.dark [class~="bg-slate-50/70"],
+html.dark [class~="bg-slate-50/80"],
+html.dark [class~="bg-slate-50/95"],
+html.dark [class~="bg-[#F8FAFC]"] {
+  background-color: var(--pos-dark-inset);
+}
+html.dark [class~="bg-slate-100"],
+html.dark [class~="bg-slate-100/70"],
+html.dark [class~="hover:bg-slate-50"]:hover,
+html.dark [class~="hover:bg-slate-50/70"]:hover,
+html.dark [class~="hover:bg-slate-50/60"]:hover,
+html.dark [class~="hover:bg-slate-50/50"]:hover,
+html.dark [class~="hover:bg-slate-100"]:hover {
+  background-color: var(--pos-dark-panel-2);
+}
+html.dark [class~="bg-slate-200"],
+html.dark [class~="bg-slate-200/70"],
+html.dark [class~="bg-slate-200/80"],
+html.dark [class~="hover:bg-slate-200/70"]:hover {
+  background-color: #2a3525;
+}
+html.dark [class~="bg-slate-300"] {
+  background-color: #3a4833;
+}
+html.dark [class~="text-slate-950"],
+html.dark [class~="text-slate-900"],
+html.dark [class~="text-slate-800"],
+html.dark [class~="hover:text-slate-900"]:hover,
+html.dark [class~="hover:text-slate-800"]:hover {
+  color: var(--pos-dark-text);
+}
+html.dark [class~="text-slate-700"],
+html.dark [class~="hover:text-slate-700"]:hover {
+  color: #dde5d2;
+}
+html.dark [class~="text-slate-600"],
+html.dark [class~="text-slate-500"],
+html.dark [class~="hover:text-slate-600"]:hover {
+  color: var(--pos-dark-muted);
+}
+html.dark [class~="text-slate-400"],
+html.dark [class~="placeholder-slate-400"]::placeholder {
+  color: var(--pos-dark-faint);
+}
+html.dark [class~="text-slate-300"],
+html.dark [class~="text-slate-200"],
+html.dark [class~="text-slate-100"] {
+  color: #d7e0cb;
+}
+html.dark [class~="border-slate-100"],
+html.dark [class~="border-slate-200"],
+html.dark [class~="border-slate-200/80"],
+html.dark [class~="border-slate-300"],
+html.dark [class~="divide-slate-100"] > :not([hidden]) ~ :not([hidden]),
+html.dark [class~="divide-slate-200"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--pos-dark-border);
+}
+/* Verde limón de marca sobre oscuro: paneles claros verdosos pasan a verde profundo. */
+html.dark [class~="bg-[#F7FEE7]"],
+html.dark [class~="bg-[#F7FEE7]/70"],
+html.dark [class~="bg-[#F7FEE7]/60"],
+html.dark [class~="bg-[#F7FEE7]/50"],
+html.dark [class~="bg-[#F7FEE7]/35"],
+html.dark [class~="bg-[#ECFCCB]"],
+html.dark [class~="bg-[#ecfccb]"],
+html.dark [class~="bg-[#EEFCD3]"] {
+  background-color: #1e2b16;
+}
+html.dark [class~="text-[#3F6212]"],
+html.dark [class~="text-[#558B00]"],
+html.dark [class~="text-[#65a30d]"] {
+  color: #a3e635;
+}
+/* Estados: mismo significado, tono legible sobre oscuro. */
+html.dark [class~="bg-amber-50"],
+html.dark [class~="bg-amber-100"],
+html.dark [class~="bg-yellow-50"],
+html.dark [class~="bg-yellow-100"] {
+  background-color: #2b2410;
+}
+html.dark [class~="bg-red-50"],
+html.dark [class~="bg-red-100"],
+html.dark [class~="bg-rose-50"] {
+  background-color: #2e1616;
+}
+html.dark [class~="bg-emerald-50"],
+html.dark [class~="bg-green-50"],
+html.dark [class~="bg-lime-50"] {
+  background-color: #16281a;
+}
+html.dark [class~="bg-blue-50"],
+html.dark [class~="bg-sky-50"] {
+  background-color: #14202b;
+}
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: var(--pos-dark-inset);
+  border-color: var(--pos-dark-border);
+  color: var(--pos-dark-text);
+}
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: var(--pos-dark-faint);
+}
+html.dark table th,
+html.dark table td {
+  border-color: var(--pos-dark-border);
+}
+html.dark ::selection {
+  background-color: #3f6212;
+  color: #f7fee7;
+}
+html.dark * {
+  scrollbar-color: #3a4833 var(--pos-dark-bg);
+}
+
+/* Recibos e impresión siempre en claro, aunque la pantalla esté en oscuro. */
+@media print {
+  html.dark,
+  html.dark body,
+  html.dark #root,
+  html.dark [class~="bg-white"],
+  html.dark [class~="bg-slate-50"],
+  html.dark [class~="bg-slate-100"] {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+  html.dark [class~="text-slate-950"],
+  html.dark [class~="text-slate-900"],
+  html.dark [class~="text-slate-800"],
+  html.dark [class~="text-slate-700"] {
+    color: #0f172a;
+  }
+  html.dark [class~="text-slate-600"],
+  html.dark [class~="text-slate-500"],
+  html.dark [class~="text-slate-400"] {
+    color: #475569;
+  }
+}

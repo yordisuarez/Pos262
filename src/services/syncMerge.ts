@@ -51,15 +51,28 @@ export function shouldApplyCloudRecord(params: {
   return cloudUpdatedAt === localUpdatedAt && localSyncStatus === 'pending';
 }
 
+/**
+ * Normaliza una versión a [major, minor, patch].
+ * Las compilaciones viejas generaban versiones largas tipo "v1.0.021065"
+ * (sufijo de época en el patch). Esas equivalen a la v1.0.2 instalada,
+ * para que la v1.0.3 sí se detecte como actualización en esos dispositivos.
+ */
+export function parseVersionParts(value: string): number[] {
+  const parts = value
+    .trim()
+    .replace(/^v/i, '')
+    .split(/[^0-9]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => Number(part) || 0);
+  if (parts.length >= 3 && parts[2] > 999) {
+    parts[2] = 2;
+  }
+  return parts;
+}
+
 /** Compara versiones tipo "v1.0.2" / "1.0.2". Devuelve -1, 0 o 1. */
 export function compareVersions(a: string, b: string): number {
-  const parse = (value: string): number[] =>
-    value
-      .trim()
-      .replace(/^v/i, '')
-      .split(/[^0-9]+/)
-      .filter((part) => part.length > 0)
-      .map((part) => Number(part) || 0);
+  const parse = parseVersionParts;
   const left = parse(a);
   const right = parse(b);
   const length = Math.max(left.length, right.length);
@@ -81,12 +94,7 @@ export function isRemoteVersionNewer(localVersion: string, remoteVersion: string
  * La comparación interna sigue usando la versión completa.
  */
 export function formatShortVersion(version: string): string {
-  const parts = version
-    .trim()
-    .replace(/^v/i, '')
-    .split(/[^0-9]+/)
-    .filter((part) => part.length > 0)
-    .map((part) => Number(part) || 0);
+  const parts = parseVersionParts(version);
   if (parts.length === 0) return 'v1.00';
   const [major = 0, minor = 0, patch = 0] = parts;
   const short = `v${major}.${minor}${patch}`;
