@@ -69,7 +69,7 @@ export const AppUpdateNotifier: React.FC = () => {
         await Promise.all(registrations.map((reg) => reg.update()));
       }
     } catch {
-      // Proceed
+      // Proceed without touching IndexedDB
     } finally {
       setIsUpdating(false);
       window.location.reload();
@@ -78,32 +78,19 @@ export const AppUpdateNotifier: React.FC = () => {
 
   return (
     <>
-      {/* Discrete Build / Version Indicator Widget (Desktop) */}
-      <div className="fixed bottom-2 left-2 z-40 hidden sm:flex items-center gap-1.5 rounded-md border border-slate-200 bg-white/95 px-2 py-1 text-[10px] font-mono text-slate-500 shadow-2xs backdrop-blur-xs select-none">
-        <span className="h-1.5 w-1.5 rounded-full bg-[#76B900]" />
-        <span>Build {currentVersion}</span>
-        {hasUpdate && remoteVersionInfo && (
-          <button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="ml-1 rounded bg-[#76B900] px-1.5 py-0.5 text-[9px] font-bold text-slate-950 hover:bg-[#65a30d] cursor-pointer"
-          >
-            Actualizar {remoteVersionInfo.version}
-          </button>
-        )}
-      </div>
-
-      {/* Discrete Build / Version Indicator Widget (Mobile) */}
-      <div className="sm:hidden fixed bottom-2 left-2 z-40">
-        <button
-          type="button"
-          onClick={() => hasUpdate && setIsModalOpen(true)}
-          className="flex items-center gap-1 rounded-md border border-slate-200 bg-white/95 px-2 py-1 text-[9px] font-mono text-slate-500 shadow-2xs backdrop-blur-xs cursor-pointer"
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${hasUpdate ? 'bg-amber-500 animate-pulse' : 'bg-[#76B900]'}`} />
-          <span>{hasUpdate ? `Actualizar ${remoteVersionInfo?.version}` : `Build ${currentVersion}`}</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => (hasUpdate ? setIsModalOpen(true) : checkForUpdates())}
+        title={hasUpdate ? `Nueva versión ${remoteVersionInfo?.version} disponible` : `Versión actual ${currentVersion} (Al día)`}
+        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          hasUpdate
+            ? 'border-amber-400 bg-amber-50 text-amber-900 animate-pulse hover:bg-amber-100'
+            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+        }`}
+      >
+        <Sparkles className={`h-3 w-3 shrink-0 ${hasUpdate ? 'text-amber-600' : 'text-slate-400'}`} />
+        <span>{hasUpdate ? remoteVersionInfo?.version : currentVersion}</span>
+      </button>
 
       {/* Update Changelog Modal */}
       {isModalOpen && remoteVersionInfo && (

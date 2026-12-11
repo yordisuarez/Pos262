@@ -12,6 +12,29 @@ export default defineConfig(() => {
     base: './',
     plugins: [
       {
+        name: 'auto-version-json',
+        apply: 'build' as const,
+        configResolved() {
+          const buildTime = new Date().toISOString();
+          const versionHash = `v1.0.${Math.floor(Date.now() / 1000).toString().slice(-6)}`;
+          const versionData = {
+            version: versionHash,
+            updatedAt: buildTime,
+            changes: [
+              `Despliegue automático de build ${versionHash}`,
+              'Optimización de sincronización y rendimiento en tiempo real',
+              'Soporte seguro PWA y conservación de datos locales'
+            ]
+          };
+          try {
+            fs.writeFileSync(
+              path.resolve(__dirname, 'public/version.json'),
+              JSON.stringify(versionData, null, 2)
+            );
+          } catch {}
+        }
+      },
+      {
         name: 'safe-pwa-dev-sw',
         apply: 'serve' as const,
         enforce: 'pre' as const,

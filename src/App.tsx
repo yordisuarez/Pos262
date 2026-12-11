@@ -4419,6 +4419,7 @@ export default function App() {
                 ({pendingSyncSummary.total})
               </span>
             </button>
+            <AppUpdateNotifier />
           </div>
         </div>
 
@@ -6075,7 +6076,6 @@ export default function App() {
           </div>
         </div>
       )}
-      <AppUpdateNotifier />
     </div>
   );
 }
