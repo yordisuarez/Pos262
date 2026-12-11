@@ -895,5 +895,9 @@ export async function updateCustomer(id: string, updates: Partial<Customer>): Pr
   await db.customers.update(id, {
     ...updates,
     updatedAt: new Date().toISOString(),
+    // Sin esto la edición quedaba solo en este dispositivo y, al tener
+    // fecha nueva, bloqueaba la copia correcta que bajaba de la nube.
+    syncStatus: 'pending',
+    syncedAt: undefined,
   });
 }

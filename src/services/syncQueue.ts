@@ -294,6 +294,77 @@ async function buildAllLocalSyncRows(userId: string, now: string): Promise<Cloud
   return rows;
 }
 
+const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/**
+ * Repara `balanceUsd` de cada cliente desde la deuda real de sus ventas
+ * (`sales.pendingUsd`, que sí sincroniza bien). El saldo guardado en la
+ * ficha es un dato duplicado y puede quedar viejo en la nube si otro
+ * dispositivo subió una copia anterior; el dispositivo correcto no lo
+ * reparaba porque localmente figuraba sincronizado.
+ *
+ * Solo toca clientes que existen localmente tras el merge (no resucita
+ * eliminados). Si la subida de la reparación falla, el cliente queda
+ * `pending` y se reintenta en la próxima sincronización. Cuando el saldo
+ * ya coincide no escribe nada, así no se crean bucles de sincronización.
+ */
+async function repairCustomerBalancesFromSales(userId: string, now: string): Promise<number> {
+  const [customers, sales] = await Promise.all([db.customers.toArray(), db.sales.toArray()]);
+
+  const pendingByCustomer = new Map<string, number>();
+  for (const sale of sales) {
+    const pending = Number(sale.pendingUsd);
+    if (!sale.customerId || !Number.isFinite(pending) || pending <= 0) continue;
+    pendingByCustomer.set(sale.customerId, (pendingByCustomer.get(sale.customerId) ?? 0) + pending);
+  }
+
+  const repaired: Customer[] = [];
+  for (const customer of customers) {
+    const computed = round2(pendingByCustomer.get(customer.id) ?? 0);
+    const stored = round2(Number(customer.balanceUsd) || 0);
+    if (computed === stored) continue;
+    repaired.push({
+      ...customer,
+      balanceUsd: computed,
+      updatedAt: now,
+      syncStatus: 'pending',
+      syncedAt: undefined,
+    });
+  }
+  if (repaired.length === 0) return 0;
+
+  await db.transaction('rw', [db.customers], async () => {
+    for (const customer of repaired) {
+      await db.customers.put(customer);
+    }
+  });
+
+  await upsertSyncRecordsInBatches(
+    repaired.map((customer) => ({
+      user_id: userId,
+      entity_type: 'customer' as const,
+      record_id: customer.id,
+      payload: { ...customer, syncStatus: 'synced', syncedAt: now } as unknown as Record<string, unknown>,
+      deleted: false,
+      updated_at: now,
+    })),
+    userId
+  );
+
+  // Solo se marca sincronizado después de que Supabase confirmó la subida.
+  await db.transaction('rw', [db.customers], async () => {
+    for (const customer of repaired) {
+      const current = await db.customers.get(customer.id);
+      // Si algo lo volvió a tocar mientras subía, se respeta ese cambio.
+      if (current && current.updatedAt === now && current.syncStatus === 'pending') {
+        await db.customers.update(customer.id, { syncStatus: 'synced', syncedAt: now });
+      }
+    }
+  });
+
+  return repaired.length;
+}
+
 async function mergePulledRecordsIntoIndexedDB(
   cloudRows: CloudSyncRecordRow[],
   syncedAt: string,
@@ -823,10 +894,15 @@ async function executeSyncQueue(options?: {
       }
     }
 
+    // Tras bajar y mergear, la deuda real está en las ventas locales:
+    // se repara cualquier saldo de cliente que haya quedado viejo.
+    const repairedCustomers = await repairCustomerBalancesFromSales(userId, now);
+
     await db.settings.put({ key: 'lastSyncedAt', value: now });
 
     const otherCount =
       pendingCustomers.length +
+      repairedCustomers +
       pendingQuotes.length +
       pendingBranches.length +
       pendingCashiers.length +
@@ -835,7 +911,8 @@ async function executeSyncQueue(options?: {
 
     const pushedCount =
       Math.max(confirmedRowsPushed + (settingsPushed ? 1 : 0), pendingQueue.length) +
-      reconciledPushed;
+      reconciledPushed +
+      repairedCustomers;
 
     const totalSynced = pushedCount + pulledCount;
 

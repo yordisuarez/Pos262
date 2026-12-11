@@ -1924,6 +1924,19 @@ export default function App() {
     [customers, selectedCustomerId]
   );
 
+  // Deuda del cliente en el carrito calculada desde sus ventas pendientes,
+  // para que coincida con Clientes aunque balanceUsd esté viejo.
+  const selectedCustomerDebtUsd = useMemo(() => {
+    if (!selectedCustomerId) return 0;
+    return round2(
+      sales.reduce(
+        (sum, s) =>
+          s.customerId === selectedCustomerId ? sum + Math.max(0, Number(s.pendingUsd) || 0) : sum,
+        0
+      )
+    );
+  }, [sales, selectedCustomerId]);
+
   useEffect(() => {
     if (selectedCustomerId && !customers.some((c) => c.id === selectedCustomerId)) {
       setSelectedCustomerId('');
@@ -2285,6 +2298,15 @@ export default function App() {
           syncStatus: 'pending',
           syncedAt: undefined,
         });
+        await db.syncQueue.put(
+          buildSyncQueueItem({
+            entityType: 'customer',
+            entityId: customer.id,
+            operation: 'update',
+            summary: `Saldo cliente ${customer.name} por cobro ${sale.receiptNumber}`,
+            timestamp: now,
+          })
+        );
       }
 
       await db.syncQueue.put(queueItem);
@@ -3444,9 +3466,10 @@ export default function App() {
     if (!activeCashier) return;
     const customer = customers.find((c) => c.id === customerId);
     if (!customer) return;
-    const hasPendingDebt =
-      (customer.balanceUsd || 0) > 0 ||
-      sales.some((s) => s.customerId === customerId && (Number(s.pendingUsd) || 0) > 0);
+    // La deuda real está en las ventas; balanceUsd puede estar viejo.
+    const hasPendingDebt = sales.some(
+      (s) => s.customerId === customerId && (Number(s.pendingUsd) || 0) > 0
+    );
     if (hasPendingDebt) return;
     const now = new Date().toISOString();
     const queueItem = buildSyncQueueItem({
@@ -3728,6 +3751,15 @@ export default function App() {
             syncStatus: 'pending',
             syncedAt: undefined,
           });
+          await db.syncQueue.put(
+            buildSyncQueueItem({
+              entityType: 'customer',
+              entityId: selectedCustomer.id,
+              operation: 'update',
+              summary: `Saldo cliente ${selectedCustomer.name} por venta a crédito ${receiptNumber}`,
+              timestamp: nowIso,
+            })
+          );
         }
 
         await db.syncQueue.put(queueItem);
@@ -3814,10 +3846,10 @@ export default function App() {
                 </option>
               ))}
             </select>
-            {selectedCustomer && selectedCustomer.balanceUsd > 0 && (
+            {selectedCustomer && selectedCustomerDebtUsd > 0 && (
               <p className="mt-0.5 text-[11px] font-medium text-amber-700 font-mono tabular-nums">
-                Por cobrar: {formatUsd(selectedCustomer.balanceUsd)} ·{' '}
-                {formatVes(round2(selectedCustomer.balanceUsd * exchangeRate))}
+                Por cobrar: {formatUsd(selectedCustomerDebtUsd)} ·{' '}
+                {formatVes(round2(selectedCustomerDebtUsd * exchangeRate))}
               </p>
             )}
           </div>
