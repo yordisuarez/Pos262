@@ -124,6 +124,7 @@ import type {
   CloudSyncState,
   CurrencyMode,
   Customer,
+  CustomerPaymentRecord,
   Expense,
   ExpenseType,
   PaymentMethod,
@@ -506,6 +507,7 @@ export default function App() {
   const [cashiers, setCashiers] = useState<Cashier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerPayments, setCustomerPayments] = useState<CustomerPaymentRecord[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [transfers, setTransfers] = useState<StockTransfer[]>([]);
@@ -758,6 +760,7 @@ export default function App() {
       loadedCashiers,
       loadedProducts,
       loadedCustomers,
+      loadedCustomerPayments,
       loadedSales,
       loadedShifts,
       loadedTransfers,
@@ -770,6 +773,7 @@ export default function App() {
       db.cashiers.toArray(),
       db.products.toArray(),
       db.customers.toArray(),
+      db.customerPayments.orderBy('createdAt').reverse().toArray(),
       db.sales.orderBy('createdAt').reverse().toArray(),
       db.shifts.orderBy('openedAt').reverse().toArray(),
       db.stockTransfers.orderBy('createdAt').reverse().toArray(),
@@ -787,6 +791,7 @@ export default function App() {
     });
     setProducts(loadedProducts);
     setCustomers(loadedCustomers);
+    setCustomerPayments(loadedCustomerPayments);
     setSales(loadedSales);
     setShifts(loadedShifts);
     setTransfers(loadedTransfers);
@@ -1982,6 +1987,7 @@ export default function App() {
         transfers,
         expenses,
         customers,
+        customerPayments,
         products,
         supplierQuotes,
         cashiers,
@@ -1994,6 +2000,7 @@ export default function App() {
       transfers,
       expenses,
       customers,
+      customerPayments,
       products,
       supplierQuotes,
       cashiers,
@@ -5135,6 +5142,9 @@ export default function App() {
           <CustomersModule
             customers={customers}
             sales={visibleSales}
+            customerPayments={customerPayments}
+            activeCashier={activeCashier}
+            activeBranch={activeBranch}
             exchangeRate={exchangeRate}
             cloudUserId={cloudUser?.id ?? null}
             onRefreshData={async () => {

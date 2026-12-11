@@ -1,9 +1,10 @@
 {
-  "version": "v1.0.3",
-  "updatedAt": "2026-12-11T21:17:49.000Z",
+  "version": "v1.0.4",
+  "updatedAt": "2026-12-11T21:45:00.000Z",
   "changes": [
-    "Modo oscuro con solecito en el encabezado, para cualquier cajero",
-    "Tipografía más legible: nombres, precios y totales en negrita",
-    "Versión corta corregida: ya no se genera el número largo al compilar"
+    "Registro permanente de abonos de clientes con fecha y hora, que no se borra",
+    "Historial de abonos en la ficha del cliente, con nota, tipo y exportar CSV",
+    "Tipos de registro: abono, Cashea ya pagó y corrección de saldo viejo",
+    "Reversión con motivo sin borrar el registro original"
   ]
 }

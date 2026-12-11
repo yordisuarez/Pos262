@@ -11,11 +11,13 @@ import {
   isRemoteVersionNewer,
   shouldApplyCloudRecord,
 } from './syncMerge';
+import { shouldApplyLedgerFromCloud } from './customerPayments';
 import type {
   Branch,
   BusinessSettings,
   Cashier,
   Customer,
+  CustomerPaymentRecord,
   Expense,
   Product,
   Sale,
@@ -149,6 +151,7 @@ export function computePendingSyncSummary(params: {
   transfers: StockTransfer[];
   expenses: Expense[];
   customers: Customer[];
+  customerPayments?: CustomerPaymentRecord[];
   products: Product[];
   supplierQuotes: SupplierQuote[];
   cashiers?: Cashier[];
@@ -160,6 +163,9 @@ export function computePendingSyncSummary(params: {
   const pendingTransfers = params.transfers.filter((t) => t.syncStatus === 'pending').length;
   const pendingExpenses = params.expenses.filter((e) => e.syncStatus === 'pending').length;
   const pendingCustomers = params.customers.filter((c) => c.syncStatus === 'pending').length;
+  const pendingCustomerPayments = (params.customerPayments ?? []).filter(
+    (r) => r.syncStatus === 'pending'
+  ).length;
   const pendingQuotes = params.supplierQuotes.filter((q) => q.syncStatus === 'pending').length;
   const pendingCashiers = (params.cashiers ?? []).filter((c) => c.syncStatus === 'pending').length;
   const pendingQueueItems = params.syncQueue.filter((q) => q.syncStatus === 'pending').length;
@@ -174,6 +180,7 @@ export function computePendingSyncSummary(params: {
 
   const pendingOther =
     pendingCustomers +
+    pendingCustomerPayments +
     pendingQuotes +
     pendingCashiers +
     pendingDeleteOps +
@@ -247,12 +254,13 @@ async function upsertSyncRecordsInBatches(
 }
 
 async function buildAllLocalSyncRows(userId: string, now: string): Promise<CloudSyncRecordRow[]> {
-  const [branches, cashiers, products, customers, sales, shifts, transfers, quotes, expenses] =
+  const [branches, cashiers, products, customers, customerPayments, sales, shifts, transfers, quotes, expenses] =
     await Promise.all([
       db.branches.toArray(),
       db.cashiers.toArray(),
       db.products.toArray(),
       db.customers.toArray(),
+      db.customerPayments.toArray(),
       db.sales.toArray(),
       db.shifts.toArray(),
       db.stockTransfers.toArray(),
@@ -290,6 +298,7 @@ async function buildAllLocalSyncRows(userId: string, now: string): Promise<Cloud
   );
   pushCollection('product', products);
   pushCollection('customer', customers);
+  pushCollection('customerPayment', customerPayments);
   pushCollection('sale', sales);
   pushCollection('shift', shifts);
   pushCollection('stockTransfer', transfers);
@@ -377,6 +386,7 @@ function localTableForEntity(entityType: SyncEntityType): any | null {
     case 'cashier': return db.cashiers;
     case 'product': return db.products;
     case 'customer': return db.customers;
+    case 'customerPayment': return db.customerPayments;
     case 'sale': return db.sales;
     case 'shift': return db.shifts;
     case 'stockTransfer': return db.stockTransfers;
@@ -403,6 +413,7 @@ async function mergePulledRecordsIntoIndexedDB(
       db.cashiers,
       db.products,
       db.customers,
+      db.customerPayments,
       db.sales,
       db.shifts,
       db.stockTransfers,
@@ -417,6 +428,9 @@ async function mergePulledRecordsIntoIndexedDB(
         const cloudUpdatedAt = row.updated_at || syncedAt;
 
         if (row.deleted) {
+          // El registro permanente de abonos nunca se borra: un tombstone
+          // de este tipo se ignora siempre, venga de donde venga.
+          if (row.entity_type === 'customerPayment') continue;
           const table = localTableForEntity(row.entity_type);
           if (table) {
             const local = await table.get(row.record_id);
@@ -451,6 +465,8 @@ async function mergePulledRecordsIntoIndexedDB(
         if (
           fullWipeAt &&
           row.entity_type !== 'cashier' &&
+          // El registro de abonos no se borra ni con el borrado total.
+          row.entity_type !== 'customerPayment' &&
           cloudUpdatedAt < fullWipeAt
         ) {
           continue;
@@ -522,6 +538,23 @@ async function mergePulledRecordsIntoIndexedDB(
             if (shouldApply(local)) {
               await db.customers.put(incoming as unknown as Customer);
               mergedCount += 1;
+            }
+            break;
+          }
+          case 'customerPayment': {
+            // Append-only: si ya existe localmente, el contenido original
+            // nunca se pisa; solo se marca sincronizado porque la nube
+            // ya lo tiene. Si no existe, se inserta tal como bajó.
+            const local = await db.customerPayments.get(row.record_id);
+            const decision = shouldApplyLedgerFromCloud({ localExists: Boolean(local) });
+            if (decision === 'insert') {
+              await db.customerPayments.put(incoming as unknown as CustomerPaymentRecord);
+              mergedCount += 1;
+            } else if (local && local.syncStatus === 'pending') {
+              await db.customerPayments.update(row.record_id, {
+                syncStatus: 'synced',
+                syncedAt,
+              });
             }
             break;
           }
@@ -731,6 +764,7 @@ async function executeSyncQueue(options?: {
       pendingTransfers,
       pendingExpenses,
       pendingCustomers,
+      pendingCustomerPayments,
       pendingProducts,
       pendingBranches,
       pendingCashiers,
@@ -743,6 +777,7 @@ async function executeSyncQueue(options?: {
       db.stockTransfers.where('syncStatus').equals('pending').toArray(),
       db.expenses.where('syncStatus').equals('pending').toArray(),
       db.customers.where('syncStatus').equals('pending').toArray(),
+      db.customerPayments.where('syncStatus').equals('pending').toArray(),
       db.products.where('syncStatus').equals('pending').toArray(),
       db.branches.where('syncStatus').equals('pending').toArray(),
       db.cashiers.where('syncStatus').equals('pending').toArray(),
@@ -780,6 +815,7 @@ async function executeSyncQueue(options?: {
     );
     appendPending('product', pendingProducts);
     appendPending('customer', pendingCustomers);
+    appendPending('customerPayment', pendingCustomerPayments);
     appendPending('sale', pendingSales);
     appendPending('shift', pendingShifts);
     appendPending('stockTransfer', pendingTransfers);
@@ -788,7 +824,13 @@ async function executeSyncQueue(options?: {
 
     // Tombstones de borrado: solo suben si el borrado es más nuevo que la nube.
     [...pendingQueue]
-      .filter((item) => item.operation === 'delete' && item.entityType !== 'businessSettings')
+      .filter(
+        (item) =>
+          item.operation === 'delete' &&
+          item.entityType !== 'businessSettings' &&
+          // El registro de abonos no se borra: nunca sube un tombstone suyo.
+          item.entityType !== 'customerPayment'
+      )
       .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''))
       .forEach((item) => {
         candidateRows.push({
@@ -808,6 +850,11 @@ async function executeSyncQueue(options?: {
     const allLocalRows = deduplicateSyncRows(await buildAllLocalSyncRows(userId, now));
     for (const row of allLocalRows) {
       const cloud = cloudByRecordId.get(row.record_id);
+      // Append-only: un abono que ya está en la nube nunca se re-sube
+      // encima del original, aunque el contenido difiera.
+      if (row.entity_type === 'customerPayment' && cloud && !cloud.deleted) {
+        continue;
+      }
       if (!cloud) {
         if (cloudRows.length === 0 || options?.reconcileMissingLocal) {
           candidateRows.push(row);
@@ -827,7 +874,13 @@ async function executeSyncQueue(options?: {
     // como copia vieja: gana la nube y no se pisa nada.
     const deduplicatedCandidates = deduplicateSyncRows(candidateRows);
     const rowsToPush = deduplicatedCandidates.filter((row) => {
-      const decision = decidePush(row.updated_at, cloudByRecordId.get(row.record_id));
+      const cloud = cloudByRecordId.get(row.record_id);
+      if (row.entity_type === 'customerPayment') {
+        // Solo sube si no está en la nube, o para restaurar el registro
+        // si en la nube quedó un tombstone: el abono no se borra.
+        return !cloud || Boolean(cloud.deleted);
+      }
+      const decision = decidePush(row.updated_at, cloud);
       return decision === 'push-new' || decision === 'push-newer';
     });
     const discardedStaleRows = deduplicatedCandidates.filter(
@@ -902,6 +955,7 @@ async function executeSyncQueue(options?: {
           db.stockTransfers,
           db.expenses,
           db.customers,
+          db.customerPayments,
           db.products,
           db.branches,
           db.cashiers,
@@ -936,6 +990,7 @@ async function executeSyncQueue(options?: {
 
     const otherCount =
       pendingCustomers.length +
+      pendingCustomerPayments.length +
       repairedCustomers +
       pendingQuotes.length +
       pendingBranches.length +
@@ -1218,6 +1273,8 @@ export function formatSyncEntityLabel(entityType: SyncEntityType): string {
       return 'Sucursal';
     case 'cashier':
       return 'Usuario interno';
+    case 'customerPayment':
+      return 'Abono de cliente';
     case 'businessSettings':
       return 'Configuración';
   }

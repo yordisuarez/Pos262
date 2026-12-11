@@ -4,6 +4,7 @@ import type {
   BusinessSettings,
   Cashier,
   Customer,
+  CustomerPaymentRecord,
   Expense,
   Product,
   Sale,
@@ -23,6 +24,7 @@ class Pos262Database extends Dexie {
   cashiers!: EntityTable<Cashier, 'id'>;
   products!: EntityTable<Product, 'id'>;
   customers!: EntityTable<Customer, 'id'>;
+  customerPayments!: EntityTable<CustomerPaymentRecord, 'id'>;
   sales!: EntityTable<Sale, 'id'>;
   shifts!: EntityTable<Shift, 'id'>;
   stockTransfers!: EntityTable<StockTransfer, 'id'>;
@@ -86,6 +88,23 @@ class Pos262Database extends Dexie {
       cashiers: 'id, userId, name, role, branchId, syncStatus',
       products: 'id, sku, barcode, name, category, syncStatus',
       customers: 'id, name, documentId, phone, syncStatus',
+      sales: 'id, receiptNumber, branchId, shiftId, customerId, createdAt, syncStatus',
+      shifts: 'id, branchId, cashierId, status, openedAt, syncStatus',
+      stockTransfers: 'id, type, productId, fromBranchId, toBranchId, createdAt, syncStatus',
+      supplierQuotes: 'id, productId, supplierName, unitCostUsd, updatedAt, syncStatus',
+      expenses: 'id, branchId, type, expenseDate, createdAt, syncStatus',
+      syncQueue: 'id, entityType, entityId, syncStatus, timestamp',
+      settings: 'key',
+    });
+
+    // v6: registro permanente de abonos de clientes (append-only).
+    // Solo agrega la tabla nueva; no toca ni borra datos existentes.
+    this.version(6).stores({
+      branches: 'id, code, name, syncStatus',
+      cashiers: 'id, userId, name, role, branchId, syncStatus',
+      products: 'id, sku, barcode, name, category, syncStatus',
+      customers: 'id, name, documentId, phone, syncStatus',
+      customerPayments: 'id, customerId, createdAt, syncStatus, kind, reversalOfId',
       sales: 'id, receiptNumber, branchId, shiftId, customerId, createdAt, syncStatus',
       shifts: 'id, branchId, cashierId, status, openedAt, syncStatus',
       stockTransfers: 'id, type, productId, fromBranchId, toBranchId, createdAt, syncStatus',
@@ -378,6 +397,7 @@ export async function isolateLocalDatabaseForUser(userId: string | null): Promis
         db.cashiers,
         db.products,
         db.customers,
+        db.customerPayments,
         db.sales,
         db.shifts,
         db.stockTransfers,
@@ -392,6 +412,9 @@ export async function isolateLocalDatabaseForUser(userId: string | null): Promis
           db.cashiers.clear(),
           db.products.clear(),
           db.customers.clear(),
+          // Solo la copia local al cambiar de cuenta; en la nube el
+          // registro permanece y vuelve a bajar para su cuenta.
+          db.customerPayments.clear(),
           db.sales.clear(),
           db.shifts.clear(),
           db.stockTransfers.clear(),
