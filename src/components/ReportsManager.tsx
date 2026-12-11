@@ -257,7 +257,7 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
     if (!editingSale) return null;
     const rate = editingSale.exchangeRate > 0 ? editingSale.exchangeRate : exchangeRate;
     const parsedItems = editItems.map((item) => {
-      const qty = Math.max(0, parseInt(item.quantityInput, 10) || 0);
+      const qty = Math.max(0, parseFloat(item.quantityInput.replace(',', '.')) || 0);
       const price = Math.max(0, parseFloat(item.priceInput.replace(',', '.')) || 0);
       return { ...item, quantity: qty, priceUsd: round2(price) };
     });
@@ -820,8 +820,8 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
                         </label>
                         <input
                           type="number"
-                          min="1"
-                          step="1"
+                          min="0.001"
+                          step="any"
                           value={item.quantityInput}
                           onChange={(e) =>
                             setEditItems((prev) =>

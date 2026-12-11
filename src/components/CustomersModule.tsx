@@ -19,7 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import type { Customer, PaymentMethod, Sale } from '../types/pos';
-import { updateCustomer } from '../db/posDb';
+import { db, updateCustomer } from '../db/posDb';
+import { buildSyncQueueItem, processSyncQueue } from '../services/syncQueue';
 
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -291,15 +292,92 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
       return;
     }
     const paidUsd = round2(paidVes / safeRate);
-    const currentBalance = paymentCustomer.balanceUsd || 0;
-    const newBalance = round2(Math.max(0, currentBalance - paidUsd));
 
     try {
-      await updateCustomer(paymentCustomer.id, {
-        balanceUsd: newBalance,
+      const now = new Date().toISOString();
+      const pendingSales = sales
+        .filter((s) => s.customerId === paymentCustomer.id && (s.pendingUsd || 0) > 0)
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+      let remainingPaid = paidUsd;
+      const updatedSalesUpdates: Array<{
+        saleId: string;
+        nextPaid: number;
+        nextPending: number;
+        nextPayments: any[];
+      }> = [];
+
+      for (const sale of pendingSales) {
+        if (remainingPaid <= 0.0001) break;
+        const pendingOnSale = Math.max(0, sale.pendingUsd || (sale.totalUsd - sale.paidUsd));
+        const apply = round2(Math.min(pendingOnSale, remainingPaid));
+        if (apply > 0) {
+          remainingPaid = round2(remainingPaid - apply);
+          const nextPaid = round2((sale.paidUsd || 0) + apply);
+          const nextPending = round2(Math.max(0, pendingOnSale - apply));
+          const nextPayments = [
+            ...(sale.payments || []),
+            {
+              method: paymentMethod,
+              amountUsd: apply,
+              amountVes: round2(apply * safeRate),
+              reference: paymentReference.trim() || undefined,
+            },
+          ];
+          updatedSalesUpdates.push({
+            saleId: sale.id,
+            nextPaid,
+            nextPending,
+            nextPayments,
+          });
+        }
+      }
+
+      const allCustomerSales = sales.filter((s) => s.customerId === paymentCustomer.id);
+      let totalPending = 0;
+      allCustomerSales.forEach((s) => {
+        const match = updatedSalesUpdates.find((u) => u.saleId === s.id);
+        const p = match ? match.nextPending : (s.pendingUsd || 0);
+        totalPending = round2(totalPending + p);
+      });
+      const newBalance = round2(Math.max(0, totalPending));
+
+      const queueItems = updatedSalesUpdates.map((u) =>
+        buildSyncQueueItem({
+          entityType: 'sale',
+          entityId: u.saleId,
+          operation: 'update',
+          summary: `Abono FIFO cliente ${paymentCustomer.name}`,
+          timestamp: now,
+        })
+      );
+
+      await db.transaction('rw', [db.sales, db.customers, db.syncQueue], async () => {
+        for (const u of updatedSalesUpdates) {
+          await db.sales.update(u.saleId, {
+            paidUsd: u.nextPaid,
+            pendingUsd: u.nextPending,
+            payments: u.nextPayments,
+            updatedAt: now,
+            syncStatus: 'pending',
+            syncedAt: undefined,
+          });
+        }
+        await db.customers.update(paymentCustomer.id, {
+          balanceUsd: newBalance,
+          updatedAt: now,
+          syncStatus: 'pending',
+          syncedAt: undefined,
+        });
+        for (const q of queueItems) {
+          await db.syncQueue.put(q);
+        }
       });
 
       if (onRefreshData) await onRefreshData();
+      if (navigator.onLine) {
+        await processSyncQueue();
+      }
 
       setPaymentSuccessReceipt({
         customer: paymentCustomer,

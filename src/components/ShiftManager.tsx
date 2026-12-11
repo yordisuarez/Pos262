@@ -335,12 +335,14 @@ export const ShiftManager: React.FC<ShiftManagerProps> = ({
       creditTotalUsd = round2(creditTotalUsd + sale.pendingUsd);
 
       let hasCashUsdPayment = false;
+      let hasCashVesPayment = false;
       sale.payments.forEach((payment) => {
         if (payment.method === 'Efectivo Divisa $') {
           cashUsdIn = round2(cashUsdIn + payment.amountUsd);
           hasCashUsdPayment = true;
         } else if (payment.method === 'Efectivo Bs') {
           cashVesIn = round2(cashVesIn + payment.amountVes);
+          hasCashVesPayment = true;
         } else {
           digitalTotalUsd = round2(digitalTotalUsd + payment.amountUsd);
         }
@@ -349,7 +351,7 @@ export const ShiftManager: React.FC<ShiftManagerProps> = ({
       if (sale.changeUsd > 0) {
         if (hasCashUsdPayment) {
           cashUsdIn = round2(cashUsdIn - sale.changeUsd);
-        } else {
+        } else if (hasCashVesPayment) {
           cashVesIn = round2(cashVesIn - round2(sale.changeUsd * sale.exchangeRate));
         }
       }

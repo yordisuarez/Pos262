@@ -154,6 +154,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       }
 
       let hasCashUsd = false;
+      let hasCashVes = false;
       sale.payments.forEach((payment) => {
         let pmKey = payment.method;
         if (pmKey === 'Cashea' || pmKey === 'casheaManual' || pmKey === 'Cashea manual') {
@@ -171,13 +172,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           hasCashUsd = true;
         } else if (payment.method === 'Efectivo Bs') {
           cashVesIn = round2(cashVesIn + payment.amountVes);
+          hasCashVes = true;
         }
       });
 
       if (sale.changeUsd > 0) {
         if (hasCashUsd) {
           cashUsdIn = round2(cashUsdIn - sale.changeUsd);
-        } else {
+        } else if (hasCashVes) {
           cashVesIn = round2(cashVesIn - round2(sale.changeUsd * exchangeRate));
         }
       }
