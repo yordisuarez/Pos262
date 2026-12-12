@@ -1,7 +1,8 @@
 {
-  "version": "v1.0.7",
-  "updatedAt": "2026-12-12T17:05:00.000Z",
+  "version": "v1.0.8",
+  "updatedAt": "2026-12-12T18:27:00.000Z",
   "changes": [
-    "SKU opcional con botón para generarlo según categoría, marca y presentación"
+    "Nuevo lote de compra con fotos de facturas y tabla editable",
+    "Reposición sin duplicados y transporte repartido por producto"
   ]
 }
