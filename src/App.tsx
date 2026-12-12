@@ -676,37 +676,10 @@ export default function App() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const [activeProductIndex, setActiveProductIndex] = useState<number>(0);
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'F1') {
-        e.preventDefault();
-        if (activeTab !== 'pos') {
-          setActiveTab('pos');
-        }
-        setTimeout(() => {
-          if (searchInputRef.current) {
-            searchInputRef.current.focus();
-            searchInputRef.current.select();
-          }
-        }, 50);
-      } else if (e.key === 'F2') {
-        e.preventDefault();
-        if (activeTab !== 'pos') {
-          setActiveTab('pos');
-        }
-        setTimeout(() => {
-          if (cart.length > 0 && !checkoutOpen && activeCashier) {
-            openCheckoutModal();
-          }
-        }, 50);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [activeTab, cart.length, checkoutOpen, activeCashier]);
+    setActiveProductIndex(0);
+  }, [searchQuery, selectedCategory]);
 
   const [cartDragStartY, setCartDragStartY] = useState<number | null>(null);
   const [cartDragCurrentY, setCartDragCurrentY] = useState<number>(0);
@@ -3573,6 +3546,186 @@ export default function App() {
     setMobileCartOpen(false);
   };
 
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput = target && (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable
+      );
+
+      // F1 shortcut
+      if (e.key === 'F1') {
+        e.preventDefault();
+        if (activeTab !== 'pos') {
+          setActiveTab('pos');
+        }
+        setTimeout(() => {
+          if (searchInputRef.current) {
+            searchInputRef.current.focus();
+            searchInputRef.current.select();
+          }
+        }, 50);
+        return;
+      }
+
+      // F2 shortcut
+      if (e.key === 'F2') {
+        e.preventDefault();
+        if (activeTab !== 'pos') {
+          setActiveTab('pos');
+        }
+        setTimeout(() => {
+          if (cart.length > 0 && !checkoutOpen && activeCashier) {
+            openCheckoutModal();
+          }
+        }, 50);
+        return;
+      }
+
+      // Escape handling
+      if (e.key === 'Escape') {
+        if (checkoutOpen) {
+          e.preventDefault();
+          setCheckoutOpen(false);
+          setCompletedSale(null);
+          setSelectedCustomerId('');
+          return;
+        }
+        if (mobileCartOpen) {
+          e.preventDefault();
+          setMobileCartOpen(false);
+          return;
+        }
+        if (customizeViewOpen) {
+          e.preventDefault();
+          setCustomizeViewOpen(false);
+          return;
+        }
+        if (historyOpen) {
+          e.preventDefault();
+          setHistoryOpen(false);
+          return;
+        }
+        if (isInput && target) {
+          target.blur();
+        }
+        return;
+      }
+
+      // Checkout modal keyboard navigation
+      if (checkoutOpen) {
+        if (completedSale) {
+          // Receipt screen: Enter must NOT close. Escape closes (handled above).
+          if (e.key === 'Enter') {
+            e.preventDefault();
+          }
+          return;
+        }
+
+        // Checkout open (normal payment selection)
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          const currIdx = PAYMENT_METHODS.findIndex((m) => m.method === selectedMethod);
+          if (currIdx === -1) return;
+          let nextIdx = currIdx;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            nextIdx = (currIdx + 1) % PAYMENT_METHODS.length;
+          } else {
+            nextIdx = (currIdx - 1 + PAYMENT_METHODS.length) % PAYMENT_METHODS.length;
+          }
+          const nextMethod = PAYMENT_METHODS[nextIdx].method;
+          setSelectedMethod(nextMethod);
+          prefillPaymentInput(nextMethod, remainingUsd);
+          return;
+        }
+
+        if (e.key === 'Enter' && !isInput) {
+          e.preventDefault();
+          if (selectedMethod === 'Cashea') {
+            handleInitiateCasheaCheckout();
+          } else if (paymentAmountInput.trim() !== '') {
+            handleAddPaymentLine();
+          } else {
+            void handleConfirmSale();
+          }
+          return;
+        }
+        return;
+      }
+
+      // POS product grid & cart navigation (when activeTab === 'pos' and not inside input)
+      if (activeTab === 'pos' && !isInput) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActiveProductIndex((prev) => Math.min(filteredProducts.length - 1, prev + 1));
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActiveProductIndex((prev) => Math.max(0, prev - 1));
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setActiveProductIndex((prev) => Math.min(filteredProducts.length - 1, prev + 4));
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setActiveProductIndex((prev) => Math.max(0, prev - 4));
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const p = filteredProducts[activeProductIndex];
+          if (p && (p.stockByBranch[activeBranchId] ?? 0) > 0) {
+            handleCatalogProductTap(p, null);
+          }
+          return;
+        }
+        if (e.key === '+' || e.key === '=' || e.key === 'NumpadAdd') {
+          e.preventDefault();
+          const lastItem = cart[cart.length - 1];
+          if (lastItem) {
+            updateCartQuantity(lastItem.productId, 1);
+          }
+          return;
+        }
+        if (e.key === '-' || e.key === 'NumpadSubtract') {
+          e.preventDefault();
+          const lastItem = cart[cart.length - 1];
+          if (lastItem) {
+            updateCartQuantity(lastItem.productId, -1);
+          }
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, [
+    activeTab,
+    cart,
+    checkoutOpen,
+    completedSale,
+    activeCashier,
+    mobileCartOpen,
+    customizeViewOpen,
+    historyOpen,
+    filteredProducts,
+    activeProductIndex,
+    activeBranchId,
+    selectedMethod,
+    remainingUsd,
+    paymentAmountInput,
+  ]);
+
   const handleSelectMethod = (method: PaymentMethod) => {
     setSelectedMethod(method);
     setCheckoutError('');
@@ -4982,11 +5135,12 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-                    {filteredProducts.map((product) => {
+                    {filteredProducts.map((product, idx) => {
                       const stock = getBranchStock(product);
                       const inCartQty = getCartQuantity(product.id);
                       const outOfStock = stock <= 0;
                       const lowStock = stock > 0 && stock <= product.minStock;
+                      const isActiveKeyboard = !checkoutOpen && activeTab === 'pos' && activeProductIndex === idx;
 
                       return (
                         <button
@@ -4997,6 +5151,8 @@ export default function App() {
                           className={`group flex flex-col justify-between rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
                             outOfStock
                               ? 'border-slate-200 bg-slate-100/70 opacity-60 cursor-not-allowed'
+                              : isActiveKeyboard
+                              ? 'border-[#76B900] bg-[#F7FEE7] ring-2 ring-[#76B900] shadow-md'
                               : inCartQty > 0
                               ? 'border-[#76B900] bg-[#F7FEE7]/50 ring-1 ring-[#84CC16]/30'
                               : 'border-slate-200 bg-white hover:border-[#76B900]/60'
