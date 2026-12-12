@@ -681,6 +681,8 @@ export default function App() {
     setActiveProductIndex(0);
   }, [searchQuery, selectedCategory]);
 
+
+
   const [cartDragStartY, setCartDragStartY] = useState<number | null>(null);
   const [cartDragCurrentY, setCartDragCurrentY] = useState<number>(0);
   const [isCartDragging, setIsCartDragging] = useState<boolean>(false);
@@ -3208,6 +3210,20 @@ export default function App() {
     return list;
   }, [products, searchQuery, selectedCategory, activeBranchId, hideOutOfStock, topSellingProductIds]);
 
+  const productRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    productRefs.current = productRefs.current.slice(0, filteredProducts.length);
+  }, [filteredProducts]);
+
+  useEffect(() => {
+    if (activeTab === 'pos' && !checkoutOpen) {
+      const el = productRefs.current[activeProductIndex];
+      if (el) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+      }
+    }
+  }, [activeProductIndex, activeTab, checkoutOpen]);
+
   const formatPrimary = (usd: number): string =>
     currency === 'USD' ? formatUsd(usd) : formatVes(round2(usd * exchangeRate));
 
@@ -3347,21 +3363,24 @@ export default function App() {
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return;
-    const exactMatch = products.find(
-      (p) =>
-        p.sku.toLowerCase() === q ||
-        (p.barcode && p.barcode.toLowerCase() === q)
-    );
-    if (exactMatch && getBranchStock(exactMatch) > 0) {
-      if (isWeightOrVolumeUnit(exactMatch.unit)) {
-        setWeightPrompt({ product: exactMatch, sourceEl: null });
-      } else {
-        addToCart(exactMatch, 1);
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const q = searchQuery.trim().toLowerCase();
+      const exactMatch = q ? products.find(
+        (p) =>
+          p.sku.toLowerCase() === q ||
+          (p.barcode && p.barcode.toLowerCase() === q)
+      ) : null;
+      if (exactMatch && getBranchStock(exactMatch) > 0) {
+        if (isWeightOrVolumeUnit(exactMatch.unit)) {
+          setWeightPrompt({ product: exactMatch, sourceEl: null });
+        } else {
+          addToCart(exactMatch, 1);
+        }
+        setSearchQuery('');
       }
-      setSearchQuery('');
+      searchInputRef.current?.blur();
+      setActiveProductIndex(0);
     }
   };
 
@@ -5145,6 +5164,9 @@ export default function App() {
                       return (
                         <button
                           key={product.id}
+                          ref={(el) => {
+                            productRefs.current[idx] = el;
+                          }}
                           type="button"
                           disabled={outOfStock}
                           onClick={(e) => handleCatalogProductTap(product, e.currentTarget)}
