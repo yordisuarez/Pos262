@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw, Sparkles, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, RefreshCw, Sparkles } from 'lucide-react';
 import { formatShortVersion, isRemoteVersionNewer } from '../services/syncMerge';
+import { isUpdateSnoozed, makeUpdateSnooze, parseUpdateSnooze } from '../utils/updateSnooze';
 
 interface VersionInfo {
   version: string;
@@ -8,14 +9,32 @@ interface VersionInfo {
   changes?: string[];
 }
 
+const SNOOZE_KEY = 'pos_update_snooze';
+
 export const AppUpdateNotifier: React.FC = () => {
   const [currentVersion, setCurrentVersion] = useState<string>('v1.0.0');
   const [remoteVersionInfo, setRemoteVersionInfo] = useState<VersionInfo | null>(null);
   const [hasUpdate, setHasUpdate] = useState<boolean>(false);
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [showFloating, setShowFloating] = useState<boolean>(false);
+  const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [isUpdating, setIsUpdating] = useState<boolean>(false);
+  const snoozeTimer = useRef<number | null>(null);
 
-  const checkForUpdates = async () => {
+  const scheduleFloating = useCallback((version: string) => {
+    if (snoozeTimer.current) window.clearTimeout(snoozeTimer.current);
+    const snooze = parseUpdateSnooze(localStorage.getItem(SNOOZE_KEY));
+    if (isUpdateSnoozed(snooze, version)) {
+      setShowFloating(false);
+      snoozeTimer.current = window.setTimeout(
+        () => setShowFloating(true),
+        Math.max(0, (snooze?.until ?? Date.now()) - Date.now()),
+      );
+    } else {
+      setShowFloating(true);
+    }
+  }, []);
+
+  const checkForUpdates = useCallback(async () => {
     try {
       const res = await fetch(`/version.json?t=${Date.now()}`, {
         cache: 'no-store',
@@ -36,13 +55,14 @@ export const AppUpdateNotifier: React.FC = () => {
           if (isRemoteVersionNewer(storedBase, data.version)) {
             setRemoteVersionInfo(data);
             setHasUpdate(true);
+            scheduleFloating(data.version);
           }
         }
       }
     } catch {
       // Fallback
     }
-  };
+  }, [scheduleFloating]);
 
   useEffect(() => {
     checkForUpdates();
@@ -52,14 +72,36 @@ export const AppUpdateNotifier: React.FC = () => {
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      if (snoozeTimer.current) window.clearTimeout(snoozeTimer.current);
     };
+  }, [checkForUpdates]);
+
+  // No interrumpir cobros ni modales: el flotante espera debajo y reaparece al cerrar.
+  useEffect(() => {
+    const detectModal = () => {
+      setModalOpen(Boolean(document.querySelector('.fixed.inset-0')));
+    };
+    detectModal();
+    const observer = new MutationObserver(detectModal);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
   }, []);
+
+  const handleLater = () => {
+    if (remoteVersionInfo?.version) {
+      localStorage.setItem(SNOOZE_KEY, JSON.stringify(makeUpdateSnooze(remoteVersionInfo.version)));
+      scheduleFloating(remoteVersionInfo.version);
+    } else {
+      setShowFloating(false);
+    }
+  };
 
   const handleExecuteUpdate = async () => {
     setIsUpdating(true);
     try {
       if (remoteVersionInfo?.version) {
         localStorage.setItem('pos_app_base_version', remoteVersionInfo.version);
+        localStorage.removeItem(SNOOZE_KEY);
       }
       if (typeof caches !== 'undefined' && caches.keys) {
         const cacheKeys = await caches.keys();
@@ -77,89 +119,41 @@ export const AppUpdateNotifier: React.FC = () => {
     }
   };
 
+  const shortRemote = formatShortVersion(remoteVersionInfo?.version ?? currentVersion);
+
   return (
     <>
       <button
         type="button"
-        onClick={() => (hasUpdate ? setIsModalOpen(true) : checkForUpdates())}
-        title={hasUpdate ? `Nueva versión ${remoteVersionInfo?.version} disponible` : `Versión actual ${currentVersion} (Al día)`}
-        className={`inline-flex max-w-[76px] items-center gap-1 overflow-hidden rounded-md border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+        onClick={() => (hasUpdate ? setShowFloating(true) : checkForUpdates())}
+        title={hasUpdate ? `Nueva versión ${shortRemote} disponible` : `Versión actual ${currentVersion} (Al día)`}
+        className={`inline-flex max-w-[76px] items-center gap-1 overflow-hidden rounded-md border px-2 py-1 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           hasUpdate
-            ? 'border-amber-400 bg-amber-50 text-amber-900 animate-pulse hover:bg-amber-100'
+            ? 'pos-update-button border-[#76B900] bg-[#F7FEE7] text-[#3F6212] hover:bg-[#ECFCCB]'
             : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
         }`}
       >
-        <Sparkles className={`h-3 w-3 shrink-0 ${hasUpdate ? 'text-amber-600' : 'text-slate-400'}`} />
-        <span className="truncate">{formatShortVersion(hasUpdate ? remoteVersionInfo?.version ?? currentVersion : currentVersion)}</span>
+        <Sparkles className={`h-3 w-3 shrink-0 ${hasUpdate ? 'text-[#65a30d]' : 'text-slate-400'}`} />
+        <span className="truncate">{hasUpdate ? shortRemote : formatShortVersion(currentVersion)}</span>
       </button>
 
-      {/* Update Changelog Modal */}
-      {isModalOpen && remoteVersionInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F7FEE7] text-[#76B900]">
-                  <Download className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Actualización disponible</h3>
-                  <p className="text-[11px] text-slate-500 font-mono">Versión {remoteVersionInfo.version}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {remoteVersionInfo.updatedAt && (
-              <p className="text-[11px] text-slate-400">
-                Publicado: {new Date(remoteVersionInfo.updatedAt).toLocaleString()}
-              </p>
-            )}
-
-            {remoteVersionInfo.changes && remoteVersionInfo.changes.length > 0 && (
-              <div className="space-y-2 rounded-xl bg-slate-50 p-3.5 border border-slate-100">
-                <p className="text-xs font-bold text-slate-800">Novedades en esta versión:</p>
-                <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
-                  {remoteVersionInfo.changes.map((change, idx) => (
-                    <li key={idx}>{change}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Más tarde
-              </button>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={handleExecuteUpdate}
-                className="flex items-center gap-2 rounded-xl bg-[#76B900] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#65a30d] transition-colors cursor-pointer shadow-sm disabled:opacity-50"
-              >
-                {isUpdating ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    <span>Actualizando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="h-4 w-4" />
-                    <span>Actualizar y descargar ahora</span>
-                  </>
-                )}
-              </button>
-            </div>
+      {hasUpdate && showFloating && !modalOpen && remoteVersionInfo && (
+        <div className="pos-update-float" role="status" aria-live="polite">
+          <p className="pos-update-float-title">Nueva versión disponible</p>
+          <p className="pos-update-float-version">{shortRemote}</p>
+          <div className="pos-update-float-actions">
+            <button
+              type="button"
+              disabled={isUpdating}
+              onClick={handleExecuteUpdate}
+              className="pos-update-float-now"
+            >
+              {isUpdating ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              Actualizar
+            </button>
+            <button type="button" onClick={handleLater} className="pos-update-float-later">
+              Después
+            </button>
           </div>
         </div>
       )}
