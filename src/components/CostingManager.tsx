@@ -3,11 +3,9 @@ import {
   Check,
   CheckCircle2,
   Pencil,
-  Plus,
   Receipt,
   Scale,
   Trash2,
-  Truck,
   X,
 } from 'lucide-react';
 import type {
@@ -18,7 +16,6 @@ import type {
   ExpenseType,
   Product,
   Sale,
-  SupplierQuote,
 } from '../types/pos';
 
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -40,22 +37,12 @@ interface CostingManagerProps {
   branches: Branch[];
   activeBranchId: string;
   activeCashier: Cashier;
-  supplierQuotes: SupplierQuote[];
   expenses: Expense[];
   sales: Sale[];
   currency: CurrencyMode;
   exchangeRate: number;
   isBranchLocked?: boolean;
   onUpdateProductPricing: (productId: string, costUsd: number, priceUsd: number) => Promise<void>;
-  onAddSupplierQuote: (params: {
-    supplierName: string;
-    supplierPhone?: string;
-    productId: string;
-    bulkCostUsd: number;
-    unitsPerBulk: number;
-    notes?: string;
-  }) => Promise<void>;
-  onDeleteSupplierQuote: (quoteId: string) => Promise<void>;
   onAddExpense: (params: {
     branchId: string;
     type: ExpenseType;
@@ -83,15 +70,12 @@ export const CostingManager: React.FC<CostingManagerProps> = ({
   branches,
   activeBranchId,
   activeCashier,
-  supplierQuotes,
   expenses,
   sales,
   currency,
   exchangeRate,
   isBranchLocked = false,
   onUpdateProductPricing,
-  onAddSupplierQuote,
-  onDeleteSupplierQuote,
   onAddExpense,
   onUpdateExpense,
   onDeleteExpense,
@@ -99,13 +83,6 @@ export const CostingManager: React.FC<CostingManagerProps> = ({
 }) => {
 
 
-  const [compareProductId, setCompareProductId] = useState<string>(products[0]?.id || '');
-  const [supplierName, setSupplierName] = useState<string>('');
-  const [supplierPhone, setSupplierPhone] = useState<string>('');
-  const [quoteBulkCostInput, setQuoteBulkCostInput] = useState<string>('');
-  const [quoteUnitsInput, setQuoteUnitsInput] = useState<string>('12');
-  const [quoteNotes, setQuoteNotes] = useState<string>('');
-  const [supplierFeedback, setSupplierFeedback] = useState<string>('');
 
   const [expenseBranchId, setExpenseBranchId] = useState<string>(activeBranchId);
   const [expenseType, setExpenseType] = useState<ExpenseType>('fixed');
@@ -128,11 +105,6 @@ export const CostingManager: React.FC<CostingManagerProps> = ({
   const [savingExpenseEdit, setSavingExpenseEdit] = useState<boolean>(false);
   const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (products.length > 0) {
-      if (!products.some((p) => p.id === compareProductId)) setCompareProductId(products[0].id);
-    }
-  }, [products, compareProductId]);
 
   useEffect(() => {
     if (isBranchLocked) {
@@ -153,46 +125,6 @@ export const CostingManager: React.FC<CostingManagerProps> = ({
 
   const formatPrimary = (usd: number): string =>
     currency === 'USD' ? formatUsd(usd) : formatVes(round2(usd * exchangeRate));
-
-
-
-  const quotesForSelectedProduct = useMemo(() => {
-    return supplierQuotes
-      .filter((q) => q.productId === compareProductId)
-      .sort((a, b) => a.unitCostUsd - b.unitCostUsd);
-  }, [supplierQuotes, compareProductId]);
-
-  const handleCreateSupplierQuote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSupplierFeedback('');
-    const bulk = parseFloat(quoteBulkCostInput.replace(',', '.'));
-    const units = parseInt(quoteUnitsInput, 10);
-    if (
-      !supplierName.trim() ||
-      !compareProductId ||
-      !Number.isFinite(bulk) ||
-      bulk <= 0 ||
-      !Number.isFinite(units) ||
-      units <= 0
-    ) {
-      return;
-    }
-
-    await onAddSupplierQuote({
-      supplierName: supplierName.trim(),
-      supplierPhone: supplierPhone.trim() || undefined,
-      productId: compareProductId,
-      bulkCostUsd: round2(bulk),
-      unitsPerBulk: units,
-      notes: quoteNotes.trim() || undefined,
-    });
-
-    setSupplierName('');
-    setSupplierPhone('');
-    setQuoteBulkCostInput('');
-    setQuoteNotes('');
-    setSupplierFeedback('Cotización de proveedor guardada en IndexedDB.');
-  };
 
 
 
@@ -337,164 +269,6 @@ export const CostingManager: React.FC<CostingManagerProps> = ({
           </button>
         </div>
       )}
-
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col gap-2.5 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Truck className="h-4 w-4 text-slate-700" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Comparador de proveedores (menor costo unitario)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Ordena automáticamente del proveedor más económico al más costoso
-              </p>
-            </div>
-          </div>
-
-          <select
-            aria-label="Producto a comparar"
-            value={compareProductId}
-            onChange={(e) => setCompareProductId(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-          >
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.sku} — {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <form
-          onSubmit={handleCreateSupplierQuote}
-          className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-12"
-        >
-          <input
-            type="text"
-            required
-            placeholder="Nombre del proveedor *"
-            value={supplierName}
-            onChange={(e) => setSupplierName(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 sm:col-span-3 focus:border-[#76B900] focus:outline-none"
-          />
-          <input
-            type="text"
-            placeholder="Teléfono"
-            value={supplierPhone}
-            onChange={(e) => setSupplierPhone(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 sm:col-span-2 focus:border-[#76B900] focus:outline-none"
-          />
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            required
-            placeholder="Costo bulto $"
-            value={quoteBulkCostInput}
-            onChange={(e) => setQuoteBulkCostInput(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 sm:col-span-2 focus:border-[#76B900] focus:outline-none"
-          />
-          <input
-            type="number"
-            step="1"
-            min="1"
-            required
-            placeholder="Und/bulto"
-            value={quoteUnitsInput}
-            onChange={(e) => setQuoteUnitsInput(e.target.value)}
-            className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums text-slate-900 sm:col-span-2 focus:border-[#76B900] focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 sm:col-span-3 cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Agregar
-          </button>
-        </form>
-
-        {supplierFeedback && (
-          <p className="text-xs font-semibold text-[#558B00]">{supplierFeedback}</p>
-        )}
-
-        {quotesForSelectedProduct.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-500">
-            No hay cotizaciones registradas para este producto. Agrega al menos dos proveedores para comparar.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3 font-semibold">Proveedor</th>
-                  <th className="py-2 px-3 font-semibold text-right">Bulto ($)</th>
-                  <th className="py-2 px-3 font-semibold text-right">Unidades</th>
-                  <th className="py-2 px-3 font-semibold text-right">Costo unitario</th>
-                  <th className="py-2 px-3 font-semibold text-right">Diferencia</th>
-                  <th className="py-2 pl-3 font-semibold text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {quotesForSelectedProduct.map((quote, idx) => {
-                  const bestUnitCost = quotesForSelectedProduct[0].unitCostUsd;
-                  const diffPerUnit = round2(quote.unitCostUsd - bestUnitCost);
-                  const isBest = idx === 0;
-
-                  return (
-                    <tr key={quote.id} className={isBest ? 'bg-[#F7FEE7]/70' : ''}>
-                      <td className="py-2 pr-3">
-                        <p className="font-semibold text-slate-900">
-                          {quote.supplierName}{' '}
-                          {isBest && (
-                            <span className="font-semibold text-[#558B00]">· Mejor precio</span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {quote.supplierPhone || 'Sin teléfono'} ·{' '}
-                          {quote.syncStatus === 'synced' ? 'Sincronizado' : 'Pendiente offline'}
-                        </p>
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
-                        {formatUsd(quote.bulkCostUsd)}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
-                        {quote.unitsPerBulk}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-slate-900">
-                        <p>{formatUsd(quote.unitCostUsd)}</p>
-                        <p className="text-[11px] font-semibold text-[#558B00]">
-                          {formatVes(round2(quote.unitCostUsd * exchangeRate))}
-                        </p>
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums">
-                        {isBest ? (
-                          <span className="font-semibold text-[#558B00]">Base</span>
-                        ) : (
-                          <span className="text-red-600">+{formatUsd(diffPerUnit)}/und</span>
-                        )}
-                      </td>
-                      <td className="py-2 pl-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteSupplierQuote(quote.id)}
-                            aria-label="Eliminar cotización"
-                            className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-200 pb-3">

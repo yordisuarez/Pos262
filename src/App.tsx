@@ -89,6 +89,7 @@ import { AppUpdateNotifier } from './components/AppUpdateNotifier';
 import { hasCatalogUrlParam, WebCatalogView } from './components/WebCatalogView';
 import { CartDecimalQtyInput, WeightQuantityModal } from './components/WeightQuantityModal';
 import { triggerFlyToCart } from './utils/flyToCart';
+import { calculateCartTotals, cartPriceUsdFromInput, roundPriceUsd } from './utils/cartPricing';
 import {
   getInitialSoundEnabled,
   persistSoundEnabled,
@@ -243,8 +244,9 @@ function buildWhatsAppReceiptText(sale: Sale, business?: BusinessSettings): stri
 
   if (business?.showItemLines !== false) {
     sale.items.forEach((item) => {
-      const lineUsd = round2(item.priceUsd * item.quantity);
-      const lineVes = round2(lineUsd * sale.exchangeRate);
+      const lineUsdExact = item.priceUsd * item.quantity;
+      const lineUsd = round2(lineUsdExact);
+      const lineVes = round2(lineUsdExact * sale.exchangeRate);
       const qtyText = isWeightOrVolumeUnit(item.unit)
         ? `${formatQuantity(item.quantity)} ${item.unit} x ${item.name}`
         : `${formatQuantity(item.quantity)}x ${item.name}`;
@@ -386,8 +388,7 @@ function CartItemPriceEditor({
     setEditing(false);
     const parsed = parseFloat(val.replace(',', '.'));
     if (Number.isFinite(parsed) && parsed >= 0) {
-      const priceUsd = currency === 'USD' ? parsed : parsed / (exchangeRate > 0 ? exchangeRate : 1);
-      onCommit(Math.max(0, round2(priceUsd)));
+      onCommit(cartPriceUsdFromInput(parsed, currency, exchangeRate));
     }
     setTimeout(() => {
       committedRef.current = false;
@@ -3352,7 +3353,7 @@ export default function App() {
     setCart((prev) =>
       prev.map((item) =>
         item.productId === productId
-          ? { ...item, priceUsd: Math.max(0, round2(priceUsd)) }
+          ? { ...item, priceUsd: Math.max(0, roundPriceUsd(priceUsd)) }
           : item
       )
     );
@@ -3385,27 +3386,12 @@ export default function App() {
   };
 
   const cartTotals = useMemo(() => {
-    const subtotalUsd = round2(
-      cart.reduce((sum, item) => sum + item.priceUsd * item.quantity, 0)
-    );
-    const taxRate = applyTax ? 0.16 : 0;
-    const taxableUsd = cart.reduce(
-      (sum, item) => sum + (item.taxExempt ? 0 : item.priceUsd * item.quantity),
-      0
-    );
-    const taxUsd = round2(taxableUsd * taxRate);
-
-    const totalUsd = round2(subtotalUsd + taxUsd);
-    const totalVes = round2(totalUsd * exchangeRate);
+    const totals = calculateCartTotals(cart, exchangeRate, applyTax);
     const itemCount = roundQty(cart.reduce((sum, item) => sum + item.quantity, 0));
     return {
-      subtotalUsd,
-      taxRate,
-      taxUsd,
+      ...totals,
       appliedExtraCharges: [],
       totalExtraChargesUsd: 0,
-      totalUsd,
-      totalVes,
       itemCount,
     };
   }, [cart, applyTax, exchangeRate]);
@@ -4106,7 +4092,7 @@ export default function App() {
         ) : (
           <ul className="divide-y divide-slate-100">
             {cart.map((item) => {
-              const lineUsd = round2(item.priceUsd * item.quantity);
+              const lineUsd = item.priceUsd * item.quantity;
               const prod = products.find((p) => p.id === item.productId);
               const maxStock = prod ? roundQty(getBranchStock(prod)) : item.quantity;
               const isFractional = isWeightOrVolumeUnit(item.unit);
@@ -4246,12 +4232,12 @@ export default function App() {
         <div className="space-y-0.5 text-[11px] text-slate-500 tabular-nums">
           <div className="flex items-center justify-between">
             <span>Subtotal ({formatQuantity(cartTotals.itemCount)})</span>
-            <span className="font-medium text-slate-700">{formatPrimary(cartTotals.subtotalUsd)}</span>
+            <span className="font-medium text-slate-700">{formatPrimary(cartTotals.subtotalUsdExact)}</span>
           </div>
           {applyTax && (
             <div className="flex items-center justify-between">
               <span>IVA (16%)</span>
-              <span className="font-medium text-slate-700">{formatPrimary(cartTotals.taxUsd)}</span>
+              <span className="font-medium text-slate-700">{formatPrimary(cartTotals.taxUsdExact)}</span>
             </div>
           )}
           <div
@@ -4265,14 +4251,14 @@ export default function App() {
                   currency === 'VES' ? 'text-[#558B00]' : 'text-slate-900'
                 }`}
               >
-                {formatPrimary(cartTotals.totalUsd)}
+                {formatPrimary(cartTotals.totalUsdExact)}
               </p>
               <p
                 className={`text-[11px] font-medium ${
                   currency === 'USD' ? 'text-[#558B00]' : 'text-slate-400'
                 }`}
               >
-                {formatSecondary(cartTotals.totalUsd)}
+                {formatSecondary(cartTotals.totalUsdExact)}
               </p>
             </div>
           </div>
@@ -5278,7 +5264,7 @@ export default function App() {
                   Carrito ({formatQuantity(cartTotals.itemCount)})
                 </span>
                 <span className="font-semibold tabular-nums">
-                  {formatPrimary(cartTotals.totalUsd)}
+                  {formatPrimary(cartTotals.totalUsdExact)}
                 </span>
               </button>
               {cart.length > 0 && (
@@ -5427,15 +5413,12 @@ export default function App() {
             branches={branches}
             activeBranchId={activeBranchId}
             activeCashier={activeCashier}
-            supplierQuotes={supplierQuotes}
             expenses={visibleExpenses}
             sales={visibleSales}
             currency={currency}
             exchangeRate={exchangeRate}
             isBranchLocked={isBranchLocked}
             onUpdateProductPricing={handleUpdateProductPricing}
-            onAddSupplierQuote={handleAddSupplierQuote}
-            onDeleteSupplierQuote={handleDeleteSupplierQuote}
             onAddExpense={handleAddExpense}
             onUpdateExpense={handleUpdateExpense}
             onDeleteExpense={handleDeleteExpense}
