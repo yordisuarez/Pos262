@@ -1,8 +1,7 @@
 {
-  "version": "v1.0.5",
-  "updatedAt": "2026-12-12T16:30:00.000Z",
+  "version": "v1.0.6",
+  "updatedAt": "2026-12-12T16:51:00.000Z",
   "changes": [
-    "Precio editado en bolívares exacto en el carrito, con el dólar mostrado redondeado",
-    "Se retiró el comparador de proveedores del apartado Costos"
+    "Aviso flotante pequeño de nueva versión disponible, con Actualizar o Después"
   ]
 }

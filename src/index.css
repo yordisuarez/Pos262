@@ -294,3 +294,77 @@ html.dark * {
     color: #475569;
   }
 }
+
+/* Actualización flotante pequeña: baja al centro inferior sin ocupar la pantalla. */
+.pos-update-button { animation: pos-update-pulse 1.4s ease-in-out infinite; }
+@keyframes pos-update-pulse {
+  50% { box-shadow: 0 0 0 5px rgba(118, 185, 0, 0.22); }
+}
+.pos-update-float {
+  position: fixed;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 40;
+  width: min(92vw, 320px);
+  transform: translateX(-50%);
+  border: 1px solid #76B900;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 13px;
+  text-align: center;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+  animation: pos-update-drop 650ms cubic-bezier(0.2, 0.9, 0.25, 1.2) both,
+    pos-update-hover 2.4s ease-in-out 750ms infinite;
+}
+.pos-update-float-title { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.2; }
+.pos-update-float-version { margin: 3px 0 11px; color: #558B00; font-size: 15px; font-weight: 800; }
+.pos-update-float-actions { display: flex; gap: 8px; }
+.pos-update-float-now,
+.pos-update-float-later {
+  border-radius: 11px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.pos-update-float-now {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: #76B900;
+  color: #101a05;
+}
+.pos-update-float-now:disabled { opacity: 0.55; }
+.pos-update-float-later {
+  border: 1px solid #cbd5e1;
+  background: transparent;
+  color: inherit;
+}
+@keyframes pos-update-drop {
+  from { transform: translate(-50%, -130px) scale(0.85); opacity: 0; }
+  to { transform: translate(-50%, 0) scale(1); opacity: 1; }
+}
+@keyframes pos-update-hover {
+  50% { transform: translate(-50%, -5px); }
+}
+@media (max-width: 640px) {
+  .pos-update-float { width: 92vw; padding: 16px; }
+  .pos-update-float-title { font-size: 18px; }
+  .pos-update-float-now,
+  .pos-update-float-later { padding: 14px; font-size: 16px; }
+}
+html.dark .pos-update-float {
+  background: #1d261a;
+  color: #f2f5ea;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+html.dark .pos-update-float-version { color: #bef264; }
+html.dark .pos-update-float-later { border-color: #3a4833; }
+@media (prefers-reduced-motion: reduce) {
+  .pos-update-button,
+  .pos-update-float { animation: none !important; }
+}
