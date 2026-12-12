@@ -2120,7 +2120,7 @@ export default function App() {
     notes?: string;
   }) => {
     if (!activeCashier || (!isAdmin && !permissions.editInventory)) return;
-    if (!Number.isInteger(params.quantity) || params.quantity <= 0) return;
+    if (!Number.isFinite(params.quantity) || params.quantity <= 0) return;
     const effectiveBranchId =
       isBranchLocked && lockedBranchId ? lockedBranchId : params.branchId;
     const targetBranch = branches.find((b) => b.id === effectiveBranchId);
@@ -2161,7 +2161,7 @@ export default function App() {
       await db.products.update(freshProd.id, {
         stockByBranch: {
           ...freshProd.stockByBranch,
-          [targetBranch.id]: currentQty + params.quantity,
+          [targetBranch.id]: Number((currentQty + params.quantity).toFixed(3)),
         },
         updatedAt: now,
         syncStatus: 'pending',
@@ -2187,7 +2187,7 @@ export default function App() {
     if (!activeCashier || (!isAdmin && (!permissions.editInventory || isBranchLocked))) return;
     if (
       params.fromBranchId === params.toBranchId ||
-      !Number.isInteger(params.quantity) ||
+      !Number.isFinite(params.quantity) ||
       params.quantity <= 0
     ) {
       return;
@@ -2236,8 +2236,8 @@ export default function App() {
       await db.products.update(freshProd.id, {
         stockByBranch: {
           ...freshProd.stockByBranch,
-          [fromBranch.id]: sourceQty - params.quantity,
-          [toBranch.id]: destQty + params.quantity,
+          [fromBranch.id]: Number(Math.max(0, sourceQty - params.quantity).toFixed(3)),
+          [toBranch.id]: Number((destQty + params.quantity).toFixed(3)),
         },
         updatedAt: now,
         syncStatus: 'pending',
