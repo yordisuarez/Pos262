@@ -1,7 +1,7 @@
 {
-  "version": "v1.0.6",
-  "updatedAt": "2026-12-12T16:51:00.000Z",
+  "version": "v1.0.7",
+  "updatedAt": "2026-12-12T17:05:00.000Z",
   "changes": [
-    "Aviso flotante pequeño de nueva versión disponible, con Actualizar o Después"
+    "SKU opcional con botón para generarlo según categoría, marca y presentación"
   ]
 }

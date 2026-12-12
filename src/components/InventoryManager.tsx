@@ -41,6 +41,7 @@ import {
 } from '../services/productImage';
 import { InventoryValuationPanel } from './InventoryValuationPanel';
 import { ProductImageBox } from './ProductImageBox';
+import { generateSku, isDuplicateSku } from '../utils/skuGenerator';
 
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -624,7 +625,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     setCatalogFeedback(null);
 
     const trimmedName = productForm.name.trim();
-    const trimmedSku = productForm.sku.trim().toUpperCase();
+    const trimmedSku =
+      productForm.sku.trim().toUpperCase() ||
+      generateSku({
+        category: productForm.category,
+        name: trimmedName,
+        existingSkus: products.map((product) => product.sku),
+        excludeSku: productForm.id
+          ? products.find((product) => product.id === productForm.id)?.sku
+          : undefined,
+      });
     const trimmedCategory = productForm.category.trim() || 'General';
     registerCategory(trimmedCategory);
     const trimmedUnit = productForm.unit.trim() || 'und';
@@ -636,9 +646,9 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       setProductFormError('El nombre del producto es obligatorio.');
       return;
     }
-    if (!trimmedSku) {
-      setProductFormError('El código SKU es obligatorio.');
-    return;
+    if (isDuplicateSku(trimmedSku, products, productForm.id)) {
+      setProductFormError(`El código SKU ${trimmedSku} ya existe en otro producto.`);
+      return;
     }
     if (!Number.isFinite(parsedCost) || parsedCost < 0) {
       setProductFormError('Ingresa un costo en USD válido (0 o mayor).');
@@ -1278,18 +1288,6 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Código SKU Opcional</label>
-                  <input
-                    type="text"
-                  
-                    value={productForm.sku}
-                    onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
-                    placeholder="Ej: VIV-105"
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Código de barras (opcional)
                   </label>
@@ -1494,6 +1492,59 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                         );
                       })()}
                     </div>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Código SKU (opcional)
+                  </label>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="text"
+                      value={productForm.sku}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, sku: e.target.value.toUpperCase() })
+                      }
+                      placeholder="Ej: BEB-GLU-2L-001"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs font-bold uppercase text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          productForm.sku.trim() &&
+                          !window.confirm(
+                            `¿Reemplazar el SKU actual ${productForm.sku.trim().toUpperCase()} por uno generado?`
+                          )
+                        ) {
+                          return;
+                        }
+                        setProductForm((prev) => ({
+                          ...prev,
+                          sku: generateSku({
+                            category: prev.category,
+                            name: prev.name,
+                            existingSkus: products.map((product) => product.sku),
+                            excludeSku: prev.id
+                              ? products.find((product) => product.id === prev.id)?.sku
+                              : undefined,
+                          }),
+                        }));
+                      }}
+                      className="shrink-0 rounded-lg bg-[#76B900] px-3 py-1.5 text-xs font-extrabold text-[#101a05] hover:bg-[#84CC16] cursor-pointer"
+                    >
+                      Generar SKU
+                    </button>
+                  </div>
+                  {isDuplicateSku(productForm.sku, products, productForm.id) ? (
+                    <p className="mt-1 text-[11px] font-bold text-red-600">
+                      Este SKU ya existe en otro producto.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Si lo dejas vacío, se genera automáticamente al guardar.
+                    </p>
                   )}
                 </div>
 
