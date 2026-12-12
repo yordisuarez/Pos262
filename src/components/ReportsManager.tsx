@@ -259,7 +259,9 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
     const parsedItems = editItems.map((item) => {
       const qty = Math.max(0, parseFloat(item.quantityInput.replace(',', '.')) || 0);
       const price = Math.max(0, parseFloat(item.priceInput.replace(',', '.')) || 0);
-      return { ...item, quantity: qty, priceUsd: round2(price) };
+      // Si no cambió el precio mostrado, conservar decimales internos exactos en Bs.
+      const priceUsd = price === round2(item.priceUsd) ? item.priceUsd : round2(price);
+      return { ...item, quantity: qty, priceUsd };
     });
 
     const subtotalUsd = round2(
@@ -272,7 +274,11 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
     );
     const taxUsd = round2(taxableUsd * taxRate);
     const totalUsd = round2(subtotalUsd + taxUsd);
-    const totalVes = round2(totalUsd * rate);
+    const subtotalUsdExact = parsedItems.reduce(
+      (sum, item) => sum + item.priceUsd * item.quantity,
+      0
+    );
+    const totalVes = round2((subtotalUsdExact + taxableUsd * taxRate) * rate);
 
     const parsedPaid = parseFloat(editPaidUsdInput.replace(',', '.'));
     const safePaidUsd = Number.isFinite(parsedPaid) && parsedPaid >= 0 ? round2(parsedPaid) : 0;
