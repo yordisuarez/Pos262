@@ -5442,6 +5442,11 @@ export default function App() {
               const res = await handleCreateProduct(params);
               return res;
             }}
+            cashier={{ id: activeCashier.id, name: activeCashier.name }}
+            onLotConfirmed={async () => {
+              await reloadAllData();
+              if (navigator.onLine) await triggerSyncQueue('auto');
+            }}
             onLoadStock={async (params) => {
               await handleLoadStock(params);
             }}

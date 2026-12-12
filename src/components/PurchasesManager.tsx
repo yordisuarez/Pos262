@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Branch, CurrencyMode, Product, SupplierQuote } from '../types/pos';
+import { PurchaseLotManager } from './PurchaseLotManager';
 
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -63,6 +64,8 @@ interface PurchasesManagerProps {
     taxExempt: boolean;
     stockByBranch: Record<string, number>;
   }) => Promise<any>;
+  cashier: { id: string; name: string };
+  onLotConfirmed: () => Promise<void>;
   onLoadStock: (params: {
     branchId: string;
     productId: string;
@@ -93,9 +96,11 @@ export const PurchasesManager: React.FC<PurchasesManagerProps> = ({
   onAddSupplierQuote,
   onDeleteSupplierQuote,
   onCreateProduct,
+  cashier,
+  onLotConfirmed,
   onLoadStock,
 }) => {
-  const [activeTab, setActiveTab] = useState<'comparator' | 'builder'>('comparator');
+  const [activeTab, setActiveTab] = useState<'lot' | 'comparator' | 'builder'>('lot');
 
   // Comparator & Supplier DB state
   const [supplierFilter, setSupplierFilter] = useState<string>('all');
@@ -351,7 +356,18 @@ export const PurchasesManager: React.FC<PurchasesManagerProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('lot')}
+            className={`rounded-lg px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === 'lot'
+                ? 'bg-[#76B900] text-slate-950 shadow-xs'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Nuevo lote / Facturas
+          </button>
           <button
             type="button"
             onClick={() => setActiveTab('comparator')}
@@ -382,7 +398,16 @@ export const PurchasesManager: React.FC<PurchasesManagerProps> = ({
         </div>
       </div>
 
-      {activeTab === 'comparator' ? (
+      {activeTab === 'lot' ? (
+        <PurchaseLotManager
+          products={products}
+          branches={operationalBranches}
+          activeBranchId={activeBranchId}
+          isBranchLocked={isBranchLocked}
+          cashier={cashier}
+          onConfirmed={onLotConfirmed}
+        />
+      ) : activeTab === 'comparator' ? (
         <div className="space-y-4">
           {/* Filters & Actions */}
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between shadow-xs">
