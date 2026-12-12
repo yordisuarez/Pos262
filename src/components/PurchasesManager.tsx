@@ -405,6 +405,7 @@ export const PurchasesManager: React.FC<PurchasesManagerProps> = ({
           activeBranchId={activeBranchId}
           isBranchLocked={isBranchLocked}
           cashier={cashier}
+          exchangeRate={exchangeRate}
           onConfirmed={onLotConfirmed}
         />
       ) : activeTab === 'comparator' ? (

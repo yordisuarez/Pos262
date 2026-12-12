@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckCircle2, Layers, Plus, Trash2, Truck, X } from 'lucide-react';
+import { Camera, CheckCircle2, Layers, Plus, Sparkles, Trash2, Truck, X } from 'lucide-react';
 import type { Branch, Product, StockTransfer } from '../types/pos';
 import { db } from '../db/posDb';
 import { buildSyncQueueItem } from '../services/syncQueue';
 import { generateSku } from '../utils/skuGenerator';
+import { processInvoicePhoto } from '../services/invoiceAiClient';
+import { convertInvoiceLineToUsd, invoiceDuplicateKey, type InvoiceAiResult } from '../utils/invoiceAi';
 import {
   allocateTransport, createConfirmGuard, findLotProductMatch, groupLotLines,
   makeLotNumber, normalizeInvoiceName, round2, round4, weightedAverageCost,
@@ -15,6 +17,7 @@ interface Props {
   activeBranchId: string;
   isBranchLocked?: boolean;
   cashier: { id: string; name: string };
+  exchangeRate: number;
   onConfirmed: () => Promise<void>;
 }
 
@@ -29,11 +32,14 @@ interface LotLine {
   manualTransportUsd: string;
   decision: 'undecided' | 'accept' | 'reject';
   matchedProductId: string;
+  confidence?: number;
 }
 
-interface Photo { id: string; name: string; url: string }
+interface Photo { id: string; name: string; url: string; file: File; status: 'pending' | 'processing' | 'done' | 'error'; error?: string }
+interface InvoiceHeader extends Omit<InvoiceAiResult, 'lines'> { photoId: string; duplicate: boolean }
 
 const ALIAS_KEY = 'pos262_invoice_aliases_v1';
+const CONFIRMED_INVOICES_KEY = 'pos262_confirmed_invoice_keys_v1';
 const num = (value: string) => parseFloat(value.replace(',', '.')) || 0;
 const money = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const newLine = (): LotLine => ({
@@ -45,12 +51,14 @@ const loadAliases = (): Record<string, string> => {
   try { return JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}'); } catch { return {}; }
 };
 
-export const PurchaseLotManager: React.FC<Props> = ({ products, branches, activeBranchId, isBranchLocked, cashier, onConfirmed }) => {
+export const PurchaseLotManager: React.FC<Props> = ({ products, branches, activeBranchId, isBranchLocked, cashier, exchangeRate, onConfirmed }) => {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [lotNumber, setLotNumber] = useState(() => makeLotNumber());
   const [branchId, setBranchId] = useState(activeBranchId);
   const [transportTotal, setTransportTotal] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceHeader[]>([]);
+  const [processingPhotos, setProcessingPhotos] = useState(false);
   const [lines, setLines] = useState<LotLine[]>([newLine()]);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -58,7 +66,9 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
   const aliasesRef = useRef(loadAliases());
 
   useEffect(() => { if (isBranchLocked) setBranchId(activeBranchId); }, [activeBranchId, isBranchLocked]);
-  useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const photosRef = useRef<Photo[]>([]);
+  useEffect(() => { photosRef.current = photos; }, [photos]);
+  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
   const matches = useMemo(() => new Map(lines.map((line) => [
     line.id,
@@ -80,11 +90,56 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
 
   const addPhotos = (files: FileList | null) => {
     if (!files) return;
-    const next = Array.from(files).filter((f) => f.type.startsWith('image/')).map((file) => ({
+    const accepted = Array.from(files).filter((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)).slice(0, 8);
+    if (accepted.length !== files.length) setFeedback({ type: 'err', text: 'Solo JPG, PNG o WEBP, máximo 8 fotos por lote.' });
+    const next = accepted.map((file) => ({
       id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
-      name: file.name, url: URL.createObjectURL(file),
+      name: file.name, url: URL.createObjectURL(file), file, status: 'pending' as const,
     }));
-    setPhotos((prev) => [...prev, ...next]);
+    setPhotos((prev) => [...prev, ...next].slice(0, 8));
+  };
+
+  const processPhotos = async () => {
+    const pending = photos.filter((photo) => photo.status === 'pending' || photo.status === 'error');
+    if (!pending.length || processingPhotos) return;
+    setProcessingPhotos(true);
+    setFeedback(null);
+    let added = 0;
+    const knownKeys = new Set<string>();
+    try { (JSON.parse(localStorage.getItem(CONFIRMED_INVOICES_KEY) || '[]') as string[]).forEach((k) => knownKeys.add(k)); } catch { /* opcional */ }
+    invoices.forEach((invoice) => { const key = invoiceDuplicateKey(invoice.supplier, invoice.invoiceNumber); if (key) knownKeys.add(key); });
+
+    for (const photo of pending) {
+      setPhotos((prev) => prev.map((p) => p.id === photo.id ? { ...p, status: 'processing', error: undefined } : p));
+      try {
+        const result = await processInvoicePhoto(photo.file);
+        const key = invoiceDuplicateKey(result.supplier, result.invoiceNumber);
+        const duplicate = Boolean(key && knownKeys.has(key));
+        if (key) knownKeys.add(key);
+        const { lines: aiLines, ...header } = result;
+        setInvoices((prev) => [...prev, { ...header, photoId: photo.id, duplicate }]);
+        const mapped = aiLines.map((line) => {
+          const converted = convertInvoiceLineToUsd(line, result.currency, exchangeRate);
+          return {
+            ...newLine(), name: line.name, sku: line.sku, category: line.category || 'General',
+            quantity: String(line.quantity), unitCostUsd: String(converted.unitCostUsd),
+            confidence: line.confidence,
+          };
+        });
+        added += mapped.length;
+        setLines((prev) => {
+          const onlyEmpty = prev.length === 1 && !prev[0].name.trim();
+          return onlyEmpty ? mapped : [...prev, ...mapped];
+        });
+        setPhotos((prev) => prev.map((p) => p.id === photo.id ? { ...p, status: 'done' } : p));
+      } catch (error: any) {
+        setPhotos((prev) => prev.map((p) => p.id === photo.id ? { ...p, status: 'error', error: error?.message || 'No se pudo procesar.' } : p));
+      }
+    }
+    setProcessingPhotos(false);
+    setFeedback(added
+      ? { type: 'ok', text: `IA agregó ${added} productos a la tabla. Revisa, agrupa repetidos y confirma. La foto no se guardó.` }
+      : { type: 'err', text: 'No se agregó ningún producto. Revisa el aviso de cada foto o carga manual.' });
   };
 
   const groupRepeated = () => {
@@ -202,8 +257,13 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
       try { localStorage.setItem(ALIAS_KEY, JSON.stringify(aliases)); } catch { /* alias local opcional */ }
       await onConfirmed();
       setFeedback({ type: 'ok', text: `Lote ${lotNumber} confirmado: compra, stock y costo real cargados.` });
+      try {
+        const previous = JSON.parse(localStorage.getItem(CONFIRMED_INVOICES_KEY) || '[]') as string[];
+        const keys = invoices.map((i) => invoiceDuplicateKey(i.supplier, i.invoiceNumber)).filter(Boolean);
+        localStorage.setItem(CONFIRMED_INVOICES_KEY, JSON.stringify([...new Set([...previous, ...keys])].slice(-500)));
+      } catch { /* registro local opcional, sin foto */ }
       photos.forEach((p) => URL.revokeObjectURL(p.url));
-      setPhotos([]); setLines([newLine()]); setTransportTotal(''); setLotNumber(makeLotNumber());
+      setPhotos([]); setInvoices([]); setLines([newLine()]); setTransportTotal(''); setLotNumber(makeLotNumber());
     } catch (err: any) {
       setFeedback({ type: 'err', text: err?.message || 'No se pudo confirmar el lote.' });
     } finally {
@@ -244,12 +304,26 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
             <Camera className="h-5 w-5 text-[#76B900]" /> Fotos de facturas
             <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(e.target.files)} />
           </label>
-          <p className="mt-1 text-xs font-semibold text-slate-500">Fase 1: la foto se ve aquí para revisar y los datos se escriben en la tabla. La lectura automática con IA se conectará después; falta la clave del servicio. La foto no se sube a Supabase.</p>
+          <p className="mt-1 text-xs font-semibold text-slate-500">La foto se envía temporalmente a Gemini para extraer datos y se descarta: nunca se guarda en la base de datos ni en Supabase. Revisa la tabla antes de confirmar.</p>
+          {photos.length > 0 && (
+            <button type="button" disabled={processingPhotos || !photos.some((p) => p.status === 'pending' || p.status === 'error')} onClick={() => void processPhotos()} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#76B900] px-4 py-2.5 text-sm font-extrabold text-slate-950 disabled:opacity-50">
+              <Sparkles className="h-5 w-5" /> {processingPhotos ? 'Procesando foto…' : 'Procesar foto(s) con IA'}
+            </button>
+          )}
+          {invoices.map((invoice) => (
+            <div key={invoice.photoId} className={`mt-3 rounded-lg border px-3 py-2 text-xs font-bold ${invoice.duplicate || invoice.warnings.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#76B900]/40 bg-[#F7FEE7] text-[#3F6212]'}`}>
+              <b>{invoice.supplier || 'Proveedor no leído'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · Total {invoice.currency} {invoice.total.toFixed(2)}
+              {invoice.duplicate && <p className="mt-1">⚠ Esta factura ya estaba en este lote o confirmada antes en este dispositivo. Verifica que no dupliques stock.</p>}
+              {invoice.warnings.map((warning) => <p key={warning} className="mt-1">⚠ {warning}</p>)}
+            </div>
+          ))}
           {photos.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {photos.map((photo) => (
                 <div key={photo.id} className="relative">
                   <img src={photo.url} alt={photo.name} className="h-24 w-24 rounded-lg border border-slate-200 object-cover" />
+                  <span className="absolute bottom-1 left-1 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-extrabold text-white">{photo.status === 'done' ? 'Leída' : photo.status === 'processing' ? 'Leyendo…' : photo.status === 'error' ? 'Error' : 'Pendiente'}</span>
+                  {photo.error && <span className="mt-1 block max-w-24 text-[10px] font-bold text-red-600">{photo.error}</span>}
                   <button type="button" aria-label="Quitar foto" onClick={() => { URL.revokeObjectURL(photo.url); setPhotos((prev) => prev.filter((p) => p.id !== photo.id)); }} className="absolute -right-1.5 -top-1.5 rounded-full bg-red-600 p-1 text-white"><X className="h-3 w-3" /></button>
                 </div>
               ))}
@@ -303,6 +377,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
                     </div>
                   </div>
                 )}
+                {line.confidence !== undefined && line.confidence < 0.75 && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-900">⚠ Lectura dudosa ({Math.round(line.confidence * 100)}%): verifica nombre, cantidad y costo.</p>}
                 {line.name.trim() && match?.kind === 'none' && <p className="mt-2 text-xs font-extrabold text-slate-500">Producto nuevo: se creará al confirmar, SKU automático si lo dejas vacío.</p>}
               </article>
             );

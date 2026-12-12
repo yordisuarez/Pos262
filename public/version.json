@@ -1,8 +1,8 @@
 {
-  "version": "v1.0.8",
-  "updatedAt": "2026-12-12T18:27:00.000Z",
+  "version": "v1.0.9",
+  "updatedAt": "2026-12-12T18:57:00.000Z",
   "changes": [
-    "Nuevo lote de compra con fotos de facturas y tabla editable",
-    "Reposición sin duplicados y transporte repartido por producto"
+    "Procesar foto de factura con IA sin guardarla",
+    "Datos a tabla editable con avisos de total, lectura dudosa y factura duplicada"
   ]
 }
