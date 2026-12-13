@@ -1,9 +1,9 @@
 {
-  "version": "v1.0.15",
-  "updatedAt": "2026-12-13T02:05:00Z",
+  "version": "v1.0.16",
+  "updatedAt": "2026-12-13T02:29:00Z",
   "changes": [
-    "Purga permanente de los 8 productos demo confirmados, incluidos duplicados e IDs prod-01 a prod-08",
-    "Los demo no vuelven a bajar ni a subirse desde ningún dispositivo",
-    "Botón Limpiar productos demo con conteo en la cola de sincronización"
+    "Factura: primera Ref. costo por empaque y segunda Ref. subtotal de línea, ignorando bolívares",
+    "Corrección segura de decimal corrido en total y líneas, con aviso corto",
+    "Dos páginas en una foto, fecha DD/MM/YYYY y avisos breves sin alarmar por proveedor"
   ]
 }

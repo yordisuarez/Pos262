@@ -76,7 +76,7 @@ result = await call({ method: 'POST', headers: authHeaders, body: JSON.stringify
 assert.equal(result.status, 200);
 assert.ok(String(result.payload.result).includes('ARROZ'));
 assert.equal(openRouterCalls, 2, '429 pasa al siguiente modelo');
-assert.ok(lastPrompt.includes('extrae SOLO las columnas Ref. en dólares'), 'prompt endpoint solo Ref. USD');
+assert.ok(lastPrompt.includes('PRIMERA columna Ref.') && lastPrompt.includes('SEGUNDA columna Ref.'), 'prompt endpoint primera/segunda Ref.');
 assert.ok(lastPrompt.includes('packageQuantity') && lastPrompt.includes('0.50 x24 = 12'), 'prompt endpoint empaques');
 
 // Body como objeto + clave rechazada en todos -> 502 con causa, nunca 500.
