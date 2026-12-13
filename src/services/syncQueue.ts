@@ -463,7 +463,7 @@ async function mergePulledRecordsIntoIndexedDB(
         // executeSyncQueue se convierte en tombstone permanente.
         if (
           row.entity_type === 'product' &&
-          isKnownDemoProduct(row.payload as unknown as Product)
+          isKnownDemoProduct({ ...(row.payload as unknown as Product), id: row.record_id })
         ) {
           continue;
         }
@@ -782,17 +782,17 @@ async function executeSyncQueue(options?: {
       pulledCount += await mergePulledRecordsIntoIndexedDB(cloudRows, now, userId, fullWipeAt);
     }
 
-    // Limpieza segura de la semilla demo conocida (SKU + nombre exactos y
-    // stock 0): se borra local y se sube tombstone permanente por cada ID,
-    // incluidos duplicados con distinto ID. Un producto real con stock u
-    // otro nombre/SKU no entra en esta limpieza.
+    // Purga de la semilla demo confirmada (ID prod-01..08 o SKU + nombre
+    // exactos, cualquier stock): se borra local y se sube tombstone
+    // permanente por cada ID, incluidos duplicados. Mismo SKU con otro
+    // nombre no entra en esta limpieza.
     const demoCloudIds = cloudRows
       .filter(
         (row) =>
           row.entity_type === 'product' &&
           !row.deleted &&
           isRecordObject(row.payload) &&
-          isKnownDemoProduct(row.payload as unknown as Product)
+          isKnownDemoProduct({ ...(row.payload as unknown as Product), id: row.record_id })
       )
       .map((row) => row.record_id);
     const demoLocalProducts = (await db.products.toArray()).filter(isKnownDemoProduct);
@@ -881,7 +881,7 @@ async function executeSyncQueue(options?: {
       'cashier',
       pendingCashiers.filter((c) => !c.userId || c.userId === userId).map((c) => ({ ...c, userId }))
     );
-    appendPending('product', pendingProducts);
+    appendPending('product', pendingProducts.filter((product) => !isKnownDemoProduct(product)));
     appendPending('customer', pendingCustomers);
     appendPending('customerPayment', pendingCustomerPayments);
     appendPending('sale', pendingSales);
@@ -941,7 +941,7 @@ async function executeSyncQueue(options?: {
         }
         continue;
       }
-      if (cloudRows.length === 0) {
+      if (cloudRows.length === 0 && !demoIds.includes(row.record_id)) {
         candidateRows.push({ ...row, localSyncStatus: 'synced' });
       }
     }
@@ -964,6 +964,7 @@ async function executeSyncQueue(options?: {
         // si en la nube quedó un tombstone: el abono no se borra.
         return !cloud || Boolean(cloud.deleted);
       }
+      if (row.deleted && demoIds.includes(row.record_id)) return true;
       const decision = decidePush(row.updated_at, cloud, row.localSyncStatus);
       return decision === 'push-new' || decision === 'push-newer';
     });
@@ -1099,7 +1100,7 @@ async function executeSyncQueue(options?: {
         cloudRows: cloudRows.length,
         discardedStaleCount: discardedStaleRows.length,
         duplicateSkuGroups: findDuplicateSkuGroups(await db.products.toArray()).length,
-        demoCleanedCount: demoIds.length,
+        demoCleanedCount: demoIds.filter((id) => !cloudByRecordId.get(id)?.deleted).length,
       },
       breakdown: {
         sales: pendingSales.length,
