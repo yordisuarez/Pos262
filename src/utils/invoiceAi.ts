@@ -5,6 +5,7 @@ export interface InvoiceAiLine {
   sku: string;
   category: string;
   quantity: number;
+  unit: string;
   unitCost: number;
   lineTotal: number;
   confidence: number;
@@ -43,6 +44,7 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
       sku: text(item?.sku ?? item?.code ?? item?.codigo, 60).toUpperCase(),
       category: text(item?.category ?? item?.categoria, 80) || 'General',
       quantity: Number(quantity.toFixed(3)),
+      unit: text(item?.unit ?? item?.unidad, 30),
       unitCost: round4(unitCost),
       lineTotal: round2(lineTotal),
       confidence: clamp01(item?.confidence ?? item?.confianza ?? 0.7),

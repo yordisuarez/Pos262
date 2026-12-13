@@ -11,20 +11,24 @@ amarillo. Los montos en bolívares se convierten a USD con la tasa actual.
 ## La foto nunca se guarda
 
 La foto vive solo en memoria del navegador, se comprime y se envía
-temporalmente al endpoint `/api/scan-invoice`, que la pasa a Gemini para
+temporalmente al endpoint `/api/scan-invoice`, que la pasa a OpenRouter para
 extraer datos y la descarta. No se guarda en base de datos, Supabase,
 localStorage, IndexedDB ni logs. Al confirmar o salir, la vista previa se
 descarta. Solo se recuerda localmente proveedor + número de factura confirmada
 para avisar duplicados.
 
-## Configurar la clave en Vercel (sin compartirla)
+## Configurar OpenRouter en Vercel (sin compartir la clave)
 
-1. Crea una clave de Gemini en Google AI Studio.
-2. En Vercel → proyecto Pos262 → **Settings → Environment Variables**.
-3. Agrega `GEMINI_API_KEY` con esa clave, para **Production** (y Preview si
-   quieres probar en vista previa). No la pegues en el código ni en el chat.
-4. Vuelve a desplegar. Opcional: `GEMINI_MODEL` si quieres otro modelo;
-   por defecto `gemini-2.5-flash`.
+En Vercel → proyecto Pos262 → **Settings → Environment Variables**, para
+**Production** (y Preview si quieres probar en vista previa):
+
+- `OPENROUTER_API_KEY`: clave de OpenRouter. Nunca en código ni chat.
+- `OPENROUTER_MODELS`: opcional, lista separada por comas en orden de
+  prioridad. Si falta, usa modelos de visión gratuitos y luego uno económico:
+  `qwen/qwen2.5-vl-72b-instruct:free,meta-llama/llama-4-maverick:free,meta-llama/llama-3.2-11b-vision-instruct:free,google/gemini-2.5-flash-lite`.
+  Si un modelo falla o responde `429`, prueba el siguiente.
+
+Vuelve a desplegar después de guardar las variables.
 
 El endpoint exige sesión Supabase válida, valida tipo/tamaño de foto y, si
 falta la clave o la IA falla, la tabla manual sigue funcionando.

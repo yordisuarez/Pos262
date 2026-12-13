@@ -1,8 +1,9 @@
 {
-  "version": "v1.0.9",
-  "updatedAt": "2026-12-12T18:57:00.000Z",
+  "version": "v1.0.10",
+  "updatedAt": "2026-12-12T23:33:00.000Z",
   "changes": [
-    "Procesar foto de factura con IA sin guardarla",
-    "Datos a tabla editable con avisos de total, lectura dudosa y factura duplicada"
+    "OpenRouter como proveedor principal de visión para facturas",
+    "Modelos de respaldo si uno falla o da límite 429",
+    "Foto temporal sin guardarla y tabla editable antes de confirmar"
   ]
 }
