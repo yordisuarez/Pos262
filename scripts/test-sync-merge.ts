@@ -81,4 +81,27 @@ assert.equal(isRemoteVersionNewer('v1.0.021065', 'v1.0.3'), true);
 assert.equal(isRemoteVersionNewer('v1.0.021065', 'v1.0.2'), false);
 assert.ok(formatShortVersion('v12.34.56').length <= 5);
 
+// Tombstone vs copia ya sincronizada con reloj adelantado: no resucita.
+assert.equal(decidePush(newer, { updated_at: old, deleted: true }, 'synced'), 'skip-cloud-newer');
+assert.equal(shouldPush(newer, { updated_at: old, deleted: true }, 'synced'), false);
+assert.equal(
+  shouldApplyCloudRecord({ cloudUpdatedAt: old, cloudDeleted: true, localUpdatedAt: newer, localSyncStatus: 'synced' }),
+  true
+);
+// Edición pendiente realmente posterior al borrado: sí gana.
+assert.equal(decidePush(newer, { updated_at: old, deleted: true }, 'pending'), 'push-newer');
+assert.equal(
+  shouldApplyCloudRecord({ cloudUpdatedAt: old, cloudDeleted: true, localUpdatedAt: newer, localSyncStatus: 'pending' }),
+  false
+);
+// Precio nuevo mismo ID y misma fecha, contenido distinto: baja y aplica.
+assert.equal(
+  shouldApplyCloudRecord({ cloudUpdatedAt: newer, localUpdatedAt: newer, localSyncStatus: 'synced', contentDiffers: true }),
+  true
+);
+assert.equal(
+  shouldApplyCloudRecord({ cloudUpdatedAt: newer, localUpdatedAt: newer, localSyncStatus: 'synced', contentDiffers: false }),
+  false
+);
+
 console.log('sync-merge: todos los casos pasan');

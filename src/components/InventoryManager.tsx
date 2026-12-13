@@ -42,6 +42,7 @@ import {
 import { InventoryValuationPanel } from './InventoryValuationPanel';
 import { ProductImageBox } from './ProductImageBox';
 import { generateSku, isDuplicateSku } from '../utils/skuGenerator';
+import { findDuplicateSkuGroups } from '../utils/productDuplicates';
 
 const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -625,16 +626,17 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     setCatalogFeedback(null);
 
     const trimmedName = productForm.name.trim();
+    // Al editar, SKU vacío queda vacío. Solo al crear se autogenera si
+    // quedó vacío; el botón Generar SKU sigue disponible siempre.
     const trimmedSku =
       productForm.sku.trim().toUpperCase() ||
-      generateSku({
-        category: productForm.category,
-        name: trimmedName,
-        existingSkus: products.map((product) => product.sku),
-        excludeSku: productForm.id
-          ? products.find((product) => product.id === productForm.id)?.sku
-          : undefined,
-      });
+      (productForm.id
+        ? ''
+        : generateSku({
+            category: productForm.category,
+            name: trimmedName,
+            existingSkus: products.map((product) => product.sku),
+          }));
     const trimmedCategory = productForm.category.trim() || 'General';
     registerCategory(trimmedCategory);
     const trimmedUnit = productForm.unit.trim() || 'und';
@@ -856,6 +858,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       )}
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5">
+        {findDuplicateSkuGroups(products).length > 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+            ⚠ SKU duplicado en {findDuplicateSkuGroups(products).length} grupo(s):{' '}
+            {findDuplicateSkuGroups(products)
+              .slice(0, 6)
+              .map((group) => `${group.sku} (${group.products.length})`)
+              .join(' · ')}
+            . Son registros distintos con el mismo SKU; revisa cuál es el real antes de vender o editar precios.
+          </div>
+        )}
         <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2">
             <Warehouse className="h-4 w-4 text-slate-700" />
@@ -1543,7 +1555,9 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                     </p>
                   ) : (
                     <p className="mt-1 text-[11px] text-slate-500">
-                      Si lo dejas vacío, se genera automáticamente al guardar.
+                      {productForm.id
+                        ? 'Si lo dejas vacío, quedará sin SKU.'
+                        : 'Si lo dejas vacío, se genera automáticamente al crear.'}
                     </p>
                   )}
                 </div>

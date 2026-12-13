@@ -18,15 +18,27 @@ export type PushDecision =
   | 'skip-cloud-newer' // la nube es más nueva: la copia local es vieja
   | 'skip-equal'; // misma fecha: gana la nube, no se pisa
 
-export function decidePush(localUpdatedAt: string, cloud?: CloudRecordMeta | null): PushDecision {
+export function decidePush(
+  localUpdatedAt: string,
+  cloud?: CloudRecordMeta | null,
+  localSyncStatus?: string
+): PushDecision {
   if (!cloud) return 'push-new';
+  // Una copia ya sincronizada jamás resucita un tombstone, aunque su reloj
+  // local haya quedado por delante. Solo una edición pendiente realmente
+  // posterior al borrado puede ganar.
+  if (cloud.deleted && localSyncStatus !== 'pending') return 'skip-cloud-newer';
   if (localUpdatedAt > cloud.updated_at) return 'push-newer';
   if (localUpdatedAt < cloud.updated_at) return 'skip-cloud-newer';
   return 'skip-equal';
 }
 
-export function shouldPush(localUpdatedAt: string, cloud?: CloudRecordMeta | null): boolean {
-  const decision = decidePush(localUpdatedAt, cloud);
+export function shouldPush(
+  localUpdatedAt: string,
+  cloud?: CloudRecordMeta | null,
+  localSyncStatus?: string
+): boolean {
+  const decision = decidePush(localUpdatedAt, cloud, localSyncStatus);
   return decision === 'push-new' || decision === 'push-newer';
 }
 
@@ -41,14 +53,21 @@ export function shouldApplyCloudRecord(params: {
   cloudDeleted?: boolean;
   localUpdatedAt?: string | null;
   localSyncStatus?: string;
+  contentDiffers?: boolean;
 }): boolean {
-  const { cloudUpdatedAt, cloudDeleted, localUpdatedAt, localSyncStatus } = params;
+  const { cloudUpdatedAt, cloudDeleted, localUpdatedAt, localSyncStatus, contentDiffers } = params;
   if (!localUpdatedAt) return true;
-  if (cloudDeleted) return cloudUpdatedAt >= localUpdatedAt;
+  if (cloudDeleted) {
+    // Lo ya sincronizado no compite contra un borrado: se elimina aunque
+    // el reloj de este dispositivo lo haya fechado después. Una edición
+    // pendiente posterior al tombstone sí se conserva.
+    return localSyncStatus !== 'pending' || cloudUpdatedAt >= localUpdatedAt;
+  }
   if (cloudUpdatedAt > localUpdatedAt) return true;
-  // Empate de fecha con un pendiente local: gana la nube para converger
-  // y que la copia vieja no se siga intentando subir.
-  return cloudUpdatedAt === localUpdatedAt && localSyncStatus === 'pending';
+  // Empate de fecha: gana la nube para converger, también si este
+  // dispositivo ya figuraba sincronizado pero el contenido difiere
+  // (ej. precio nuevo con la misma marca de tiempo).
+  return cloudUpdatedAt === localUpdatedAt && (localSyncStatus === 'pending' || Boolean(contentDiffers));
 }
 
 /**
