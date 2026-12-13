@@ -86,6 +86,7 @@ import { CustomersModule } from './components/CustomersModule';
 import { PriceCheckerView } from './components/PriceCheckerView';
 import { ProductImageBox } from './components/ProductImageBox';
 import { AppUpdateNotifier } from './components/AppUpdateNotifier';
+import { findKnownDemoProducts } from './utils/productDuplicates';
 import { hasCatalogUrlParam, WebCatalogView } from './components/WebCatalogView';
 import { CartDecimalQtyInput, WeightQuantityModal } from './components/WeightQuantityModal';
 import { triggerFlyToCart } from './utils/flyToCart';
@@ -1961,6 +1962,7 @@ export default function App() {
     [shifts, activeBranchId, activeCashier]
   );
 
+  const demoProductCount = useMemo(() => findKnownDemoProducts(products).length, [products]);
   const pendingSyncSummary = useMemo(
     () =>
       computePendingSyncSummary({
@@ -6137,6 +6139,21 @@ export default function App() {
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
+                {demoProductCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={!isOnline || isSyncing}
+                    onClick={() => {
+                      if (window.confirm(`Se eliminarán permanentemente ${demoProductCount} producto(s) demo conocidos y no volverán a cargarse. ¿Continuar?`)) {
+                        void triggerSyncQueue('manual');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:bg-slate-200 disabled:text-slate-500 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Limpiar productos demo ({demoProductCount})
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!isOnline || isSyncing}

@@ -49,17 +49,37 @@ export function totalProductStock(product: Pick<Product, 'stockByBranch'>): numb
   );
 }
 
+const KNOWN_DEMO_IDS = new Set([
+  'prod-01', 'prod-02', 'prod-03', 'prod-04',
+  'prod-05', 'prod-06', 'prod-07', 'prod-08',
+]);
+
+/** Nombre canónico: tolera variantes de la semilla como Packx6, 240g o 1L. */
+export function canonicalDemoName(value: unknown): string {
+  return normalizeProductText(value)
+    .replace(/packx(?=\d)/g, 'pack x')
+    .replace(/([a-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-z])/g, '$1 $2')
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * Solo la semilla demo conocida, con SKU + nombre exactos y stock total 0.
- * Un producto real adoptado con stock, otro nombre u otro SKU no se toca.
+ * Solo la semilla demo confirmada por el dueño: ID prod-01..08, o
+ * SKU + nombre exactos (variantes de espaciado de la semilla), con
+ * cualquier stock. Mismo SKU con otro nombre no se toca.
  */
 export function isKnownDemoProduct(
-  product: Pick<Product, 'sku' | 'name' | 'stockByBranch'>
+  product: Partial<Pick<Product, 'id' | 'sku' | 'name' | 'stockByBranch'>>
 ): boolean {
-  const expectedName = KNOWN_DEMO_PRODUCTS.get(normalizeSku(product.sku));
-  return Boolean(
-    expectedName &&
-      normalizeProductText(product.name) === expectedName &&
-      totalProductStock(product) === 0
-  );
+  const id = String(product.id ?? '').trim().toLowerCase();
+  const sku = normalizeSku(product.sku);
+  if (KNOWN_DEMO_IDS.has(id) || KNOWN_DEMO_IDS.has(sku.toLowerCase())) return true;
+  const expectedName = KNOWN_DEMO_PRODUCTS.get(sku);
+  return Boolean(expectedName && canonicalDemoName(product.name) === canonicalDemoName(expectedName));
+}
+
+export function findKnownDemoProducts(products: Product[]): Product[] {
+  return products.filter(isKnownDemoProduct);
 }

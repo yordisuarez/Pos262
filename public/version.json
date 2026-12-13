@@ -1,10 +1,9 @@
 {
-  "version": "v1.0.14",
-  "updatedAt": "2026-12-13T01:55:00Z",
+  "version": "v1.0.15",
+  "updatedAt": "2026-12-13T02:05:00Z",
   "changes": [
-    "Sincronización completa sin corte de 1000 registros: precios y eliminados bajan a todos los dispositivos",
-    "Copias ya sincronizadas no resucitan productos eliminados ni demo",
-    "Limpieza segura de productos demo conocidos con stock 0 y aviso de SKU duplicados",
-    "SKU vacío al editar queda vacío"
+    "Purga permanente de los 8 productos demo confirmados, incluidos duplicados e IDs prod-01 a prod-08",
+    "Los demo no vuelven a bajar ni a subirse desde ningún dispositivo",
+    "Botón Limpiar productos demo con conteo en la cola de sincronización"
   ]
 }
