@@ -113,7 +113,11 @@ export const allocateTransport = (lines: TransportLine[], totalUsd: number) => {
     return { allocations: lines.map((l) => l.manualTransportUsd || 0), assignedUsd: manualTotal, remainingUsd: round2(total - manualTotal), error: 'El transporte manual supera el total del viaje.' };
   }
   const rest = round2(total - manualTotal);
-  const autoIndexes = lines.map((l, i) => l.manualTransportUsd === null ? i : -1).filter((i) => i >= 0);
+  // Solo líneas reales con cantidad reciben reparto automático: la línea
+  // vacía inicial no se queda con el transporte antes de cargar la factura.
+  const autoIndexes = lines
+    .map((l, i) => l.manualTransportUsd === null && l.quantity > 0 && l.name.trim() ? i : -1)
+    .filter((i) => i >= 0);
   const weights = autoIndexes.map((i) => transportWeight(lines[i].name, lines[i].category, lines[i].quantity));
   const weightTotal = weights.reduce((a, b) => a + b, 0);
   const allocations = lines.map((l) => l.manualTransportUsd || 0);
