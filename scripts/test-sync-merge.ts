@@ -71,6 +71,9 @@ assert.equal(compareVersions('v1.0.2', 'v1.0.10'), -1);
 assert.equal(formatShortVersion('v1.0.2'), 'v1.02');
 assert.equal(formatShortVersion('v1.0.1'), 'v1.01');
 assert.equal(formatShortVersion('v1.0.3'), 'v1.03');
+assert.equal(formatShortVersion('v1.0.9'), 'v1.09');
+assert.equal(formatShortVersion('v1.0.10'), 'v1.10');
+assert.equal(formatShortVersion('v1.0.11'), 'v1.11');
 // Versión larga de compilaciones viejas equivale a v1.0.2 instalada:
 // la v1.0.3 debe detectarse como actualización en esos dispositivos.
 assert.equal(formatShortVersion('v1.0.021065'), 'v1.02');

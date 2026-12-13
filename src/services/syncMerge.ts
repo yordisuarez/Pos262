@@ -89,14 +89,16 @@ export function isRemoteVersionNewer(localVersion: string, remoteVersion: string
 }
 
 /**
- * Etiqueta corta de versión para el encabezado: máximo 5 caracteres.
- * "v1.0.2" -> "v1.02", "v1.2.3" -> "v1.23", "v2.0.0" -> "v2.00".
+ * Etiqueta corta de versión para el encabezado.
+ * "v1.0.2" -> "v1.02", "v1.0.9" -> "v1.09", "v1.0.10" -> "v1.10",
+ * "v1.0.11" -> "v1.11", "v1.2.3" -> "v1.23", "v2.0.0" -> "v2.00".
  * La comparación interna sigue usando la versión completa.
  */
 export function formatShortVersion(version: string): string {
   const parts = parseVersionParts(version);
   if (parts.length === 0) return 'v1.00';
   const [major = 0, minor = 0, patch = 0] = parts;
-  const short = `v${major}.${minor}${patch}`;
+  const release = minor === 0 ? patch : minor * 10 + patch;
+  const short = `v${major}.${String(release).padStart(2, '0')}`;
   return short.length <= 5 ? short : short.slice(0, 5);
 }

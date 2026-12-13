@@ -1,5 +1,5 @@
 import { parseInvoiceAiPayload } from '../src/utils/invoiceAi.js';
-import { parseOpenRouterModels, requestOpenRouterInvoice } from '../src/utils/openRouterInvoice.js';
+import { describeOpenRouterFailure, parseOpenRouterModels, requestOpenRouterInvoice } from '../src/utils/openRouterInvoice.js';
 
 // Endpoint serverless: la foto llega temporalmente en memoria, se envía a
 // OpenRouter para extraer datos y se descarta. Nunca se guarda ni se loguea.
@@ -11,27 +11,33 @@ const json = (res: any, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
-async function verifySupabaseSession(req: any): Promise<boolean> {
+async function verifySupabaseSession(req: any): Promise<'ok' | 'invalid' | 'not-configured' | 'unavailable'> {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
   const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
   const token = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!url || !anonKey || !token) return false;
-  const response = await fetch(`${url.replace(/\/$/, '')}/auth/v1/user`, {
-    headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
-  });
-  return response.ok;
+  if (!token) return 'invalid';
+  if (!url || !anonKey) return 'not-configured';
+  try {
+    const response = await fetch(`${url.replace(/\/$/, '')}/auth/v1/user`, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+    });
+    return response.ok ? 'ok' : 'invalid';
+  } catch {
+    return 'unavailable';
+  }
 }
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Método no permitido.' });
 
   const apiKey = process.env.OPENROUTER_API_KEY || '';
-  if (!apiKey) return json(res, 503, { code: 'AI_NOT_CONFIGURED', error: 'IA no configurada.' });
+  if (!apiKey) return json(res, 503, { code: 'AI_NOT_CONFIGURED', error: 'Falta OPENROUTER_API_KEY en Vercel Production. Agrégala y redeploya, o carga manual.' });
 
   try {
-    if (!(await verifySupabaseSession(req))) {
-      return json(res, 401, { error: 'Sesión no válida. Inicia sesión otra vez.' });
-    }
+    const session = await verifySupabaseSession(req);
+    if (session === 'not-configured') return json(res, 503, { code: 'SUPABASE_NOT_CONFIGURED', error: 'Falta configurar Supabase en Vercel para validar la sesión. Revisa SUPABASE_URL/SUPABASE_ANON_KEY o VITE_SUPABASE_URL/VITE_SUPABASE_ANON_KEY.' });
+    if (session === 'unavailable') return json(res, 502, { code: 'SUPABASE_UNAVAILABLE', error: 'No se pudo validar la sesión con Supabase. Intenta otra vez o carga manual.' });
+    if (session !== 'ok') return json(res, 401, { code: 'SESSION_INVALID', error: 'Sesión no válida. Cierra sesión, inicia otra vez y reintenta la foto.' });
 
     const image = req.body?.image;
     const mimeType = String(image?.mimeType || '');
@@ -51,8 +57,12 @@ export default async function handler(req: any, res: any) {
       data,
     });
     return json(res, 200, { result: parseInvoiceAiPayload(content) });
-  } catch {
-    // Sin detalles ni imagen en logs/respuesta; la tabla manual sigue disponible.
-    return json(res, 502, { error: 'No se pudo leer la factura. Intenta otra foto o carga manual.' });
+  } catch (error) {
+    // Causa segura para diagnosticar Vercel: nunca clave, foto ni respuesta cruda.
+    const failure = describeOpenRouterFailure(error);
+    const isParseFailure = failure.code === 'OPENROUTER_UNAVAILABLE' && error instanceof Error && /JSON|líneas|factura/i.test(error.message);
+    return json(res, 502, isParseFailure
+      ? { code: 'INVOICE_PARSE_FAILED', error: 'OpenRouter respondió, pero no se pudieron leer productos de la foto. Toma otra más clara o carga manual.' }
+      : failure);
   }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { convertInvoiceLineToUsd, invoiceDuplicateKey, parseInvoiceAiPayload } from '../src/utils/invoiceAi';
-import { buildOpenRouterInvoiceRequest, parseOpenRouterModels, requestOpenRouterInvoice } from '../src/utils/openRouterInvoice';
+import { buildOpenRouterInvoiceRequest, describeOpenRouterFailure, parseOpenRouterModels, requestOpenRouterInvoice } from '../src/utils/openRouterInvoice';
 
 const parsed = parseInvoiceAiPayload(JSON.stringify({
   supplier: 'Distribuidora Prueba', date: '2026-12-12', invoiceNumber: 'F-001',
@@ -31,6 +31,11 @@ assert.ok(api.includes('process.env.OPENROUTER_API_KEY'), 'clave solo servidor')
 assert.ok(api.includes('process.env.OPENROUTER_MODELS'), 'modelos por entorno');
 assert.ok(api.includes('AI_NOT_CONFIGURED'), 'fallback sin clave');
 assert.ok(api.includes('/auth/v1/user'), 'verifica sesión Supabase');
+assert.ok(api.includes('Falta OPENROUTER_API_KEY en Vercel Production'), 'diagnóstico falta clave');
+assert.ok(api.includes('SESSION_INVALID'), 'diagnóstico sesión');
+const lotUi = readFileSync(new URL('../src/components/PurchaseLotManager.tsx', import.meta.url), 'utf8');
+assert.ok(lotUi.includes('temporalmente a OpenRouter'), 'UI dice OpenRouter');
+assert.ok(!lotUi.includes('temporalmente a Gemini'), 'UI ya no dice Gemini');
 
 assert.deepEqual(parseOpenRouterModels(' modelo/a:free, modelo/b ,modelo/a:free '), ['modelo/a:free', 'modelo/b']);
 assert.ok(parseOpenRouterModels('').some((model) => model.endsWith(':free')), 'default gratis primero');
@@ -52,3 +57,16 @@ assert.equal(calls, 2, '429 pasa al siguiente modelo');
 assert.equal(fallbackContent, '{"lines":[]}');
 
 console.log('invoice-ai: OpenRouter, fallback 429, parser, mismatch, duplicado, conversión Bs y no persistencia OK');
+
+
+for (const [status, code, text] of [[401, 'OPENROUTER_AUTH', 'OPENROUTER_API_KEY'], [429, 'OPENROUTER_RATE_LIMIT', '429'], [404, 'OPENROUTER_MODEL_UNAVAILABLE', 'OPENROUTER_MODELS']] as const) {
+  let failure: unknown;
+  try {
+    await requestOpenRouterInvoice({ apiKey: 'test', models: ['modelo/x'], mimeType: 'image/jpeg', data: 'QUJD', fetchImpl: async () => ({ ok: false, status }) });
+  } catch (error) { failure = error; }
+  const described = describeOpenRouterFailure(failure);
+  assert.equal(described.code, code);
+  assert.ok(described.error.includes(text), `error seguro ${status}`);
+  assert.ok(!described.error.includes('test'), 'error no expone clave');
+}
+console.log('invoice-ai: errores seguros 401/404/429 OK');

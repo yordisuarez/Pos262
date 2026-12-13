@@ -304,7 +304,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
             <Camera className="h-5 w-5 text-[#76B900]" /> Fotos de facturas
             <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(e.target.files)} />
           </label>
-          <p className="mt-1 text-xs font-semibold text-slate-500">La foto se envía temporalmente a Gemini para extraer datos y se descarta: nunca se guarda en la base de datos ni en Supabase. Revisa la tabla antes de confirmar.</p>
+          <p className="mt-1 text-xs font-semibold text-slate-500">La foto se envía temporalmente a OpenRouter para extraer datos y se descarta: nunca se guarda en la base de datos ni en Supabase. Revisa la tabla antes de confirmar.</p>
           {photos.length > 0 && (
             <button type="button" disabled={processingPhotos || !photos.some((p) => p.status === 'pending' || p.status === 'error')} onClick={() => void processPhotos()} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#76B900] px-4 py-2.5 text-sm font-extrabold text-slate-950 disabled:opacity-50">
               <Sparkles className="h-5 w-5" /> {processingPhotos ? 'Procesando foto…' : 'Procesar foto(s) con IA'}

@@ -46,10 +46,7 @@ export async function processInvoicePhoto(file: File): Promise<InvoiceAiResult> 
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
-      if (payload?.code === 'AI_NOT_CONFIGURED') {
-        throw new Error('La IA aún no está configurada en Vercel. Puedes cargar la tabla manual.');
-      }
-      throw new Error(payload?.error || 'No se pudo procesar la foto. Carga manual o intenta otra vez.');
+      throw new Error(payload?.error || `No se pudo procesar la foto (HTTP ${response.status}). Carga manual o intenta otra vez.`);
     }
     return parseInvoiceAiPayload(payload?.result ?? payload);
   } catch (error: any) {
