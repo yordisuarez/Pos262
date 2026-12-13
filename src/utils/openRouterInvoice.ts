@@ -46,6 +46,33 @@ export const extractOpenRouterContent = (payload: any): string => {
 
 type FetchLike = (url: string, init: any) => Promise<any>;
 
+export class OpenRouterInvoiceError extends Error {
+  code: string;
+  status?: number;
+  model?: string;
+  constructor(code: string, message: string, status?: number, model?: string) {
+    super(message);
+    this.name = 'OpenRouterInvoiceError';
+    this.code = code;
+    this.status = status;
+    this.model = model;
+  }
+}
+
+export function describeOpenRouterFailure(error: unknown): { code: string; error: string } {
+  if (error instanceof OpenRouterInvoiceError) return { code: error.code, error: error.message };
+  return { code: 'OPENROUTER_UNAVAILABLE', error: 'OpenRouter no respondió. Intenta otra vez o carga manual.' };
+}
+
+function failureForStatus(status: number, model: string): OpenRouterInvoiceError {
+  if (status === 401 || status === 403) return new OpenRouterInvoiceError('OPENROUTER_AUTH', `OpenRouter rechazó la clave (${status}). Revisa OPENROUTER_API_KEY en Vercel Production y redeploya.`, status, model);
+  if (status === 402) return new OpenRouterInvoiceError('OPENROUTER_CREDITS', 'OpenRouter no tiene crédito disponible (402). Revisa tu cuenta o usa modelos :free.', status, model);
+  if (status === 404) return new OpenRouterInvoiceError('OPENROUTER_MODEL_UNAVAILABLE', `Modelo OpenRouter no disponible (404): ${model}. Revisa OPENROUTER_MODELS en Vercel.`, status, model);
+  if (status === 429) return new OpenRouterInvoiceError('OPENROUTER_RATE_LIMIT', 'OpenRouter dio límite de tasa (429) en los modelos probados. Espera un momento o cambia OPENROUTER_MODELS.', status, model);
+  if (status >= 500) return new OpenRouterInvoiceError('OPENROUTER_UPSTREAM', `OpenRouter falló (${status}) en los modelos probados. Intenta otra vez o carga manual.`, status, model);
+  return new OpenRouterInvoiceError('OPENROUTER_HTTP', `OpenRouter respondió ${status} con ${model}. Revisa OPENROUTER_MODELS o carga manual.`, status, model);
+}
+
 export async function requestOpenRouterInvoice(options: {
   apiKey: string;
   models: string[];
@@ -74,16 +101,18 @@ export async function requestOpenRouterInvoice(options: {
         },
         body: JSON.stringify(buildOpenRouterInvoiceRequest(model, options.mimeType, options.data)),
       });
-      if (!response.ok) throw new Error(`OpenRouter ${response.status}`);
+      if (!response.ok) throw failureForStatus(Number(response.status) || 0, model);
       const content = extractOpenRouterContent(await response.json());
-      if (!content.trim()) throw new Error('OpenRouter sin contenido');
+      if (!content.trim()) throw new OpenRouterInvoiceError('OPENROUTER_EMPTY', `OpenRouter no devolvió datos con ${model}. Intenta otra foto o carga manual.`, undefined, model);
       return content;
-    } catch (error) {
+    } catch (error: any) {
       // 429, 5xx, timeout o modelo no disponible: probar el siguiente.
-      lastError = error;
+      lastError = error?.name === 'AbortError'
+        ? new OpenRouterInvoiceError('OPENROUTER_TIMEOUT', `OpenRouter tardó demasiado con ${model}. Intenta otra vez o carga manual.`, undefined, model)
+        : error;
     } finally {
       clearTimeout(timer);
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('OpenRouter no disponible');
+  throw lastError instanceof Error ? lastError : new OpenRouterInvoiceError('OPENROUTER_UNAVAILABLE', 'OpenRouter no respondió. Intenta otra vez o carga manual.');
 }

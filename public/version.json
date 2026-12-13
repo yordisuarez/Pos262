@@ -1,9 +1,9 @@
 {
-  "version": "v1.0.10",
-  "updatedAt": "2026-12-12T23:33:00.000Z",
+  "version": "v1.0.11",
+  "updatedAt": "2026-12-13T00:32:58Z",
   "changes": [
-    "OpenRouter como proveedor principal de visión para facturas",
-    "Modelos de respaldo si uno falla o da límite 429",
+    "Etiqueta de versión corregida: v1.11",
+    "Foto de factura con OpenRouter y error claro para diagnosticar Vercel",
     "Foto temporal sin guardarla y tabla editable antes de confirmar"
   ]
 }
