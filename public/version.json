@@ -1,8 +1,9 @@
 {
-  "version": "v1.0.12",
-  "updatedAt": "2026-12-13T00:45:00Z",
+  "version": "v1.0.13",
+  "updatedAt": "2026-12-13T00:58:00Z",
   "changes": [
-    "Lector de facturas corregido: endpoint autocontenido sin imports que fallaban en Vercel (HTTP 500)",
-    "Foto temporal a OpenRouter sin guardarla y tabla editable antes de confirmar"
+    "Facturas: solo columnas Ref. en dólares, bolívares ignorados",
+    "Empaques, unidades por paquete, unidades totales y subtotal Ref. en la tabla",
+    "Número de factura como lote FACT editable y fecha de compra"
   ]
 }

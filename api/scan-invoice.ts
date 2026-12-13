@@ -70,11 +70,14 @@ function buildOpenRouterInvoiceRequest(model: string, mimeType: string, data: st
         {
           type: 'text',
           text: [
-            'Lee esta factura de compra venezolana y extrae SOLO lo visible. No inventes productos, cantidades ni precios.',
+            'Lee esta nota de entrega/factura de compra venezolana y extrae SOLO lo visible. No inventes productos, cantidades ni precios. Avisos siempre en español.',
+            'Columnas típicas: Descripción con (Empaque xN Unid.), Cant. de empaques (puede ser 0.50), Ref. unitaria en dólares, Ref. total en dólares, Precio Unitario en bolívares y Precio Total en bolívares.',
+            'IMPORTANTE: extrae SOLO las columnas Ref. en dólares. Ignora por completo Precio Unitario, Precio Total, subtotal y total en bolívares; nunca los copies ni conviertas. currency debe ser USD y total debe ser el total Ref. final en dólares si se ve (ej. Totale Ref.). Solo si NO hay ninguna columna Ref./dólares, usa bolívares con currency VES.',
+            'El campo Nombre/R.I.F./Teléfono del encabezado es el cliente comprador (ej. Yordi Suarez), NO el proveedor: supplier déjalo vacío salvo que el proveedor/emisor se vea claramente en otra parte. invoiceNumber es el número de nota/factura y date su fecha de compra.',
             'Responde únicamente JSON válido con esta forma:',
-            '{"supplier":"","date":"YYYY-MM-DD","invoiceNumber":"","currency":"USD|VES|UNKNOWN","total":0,"confidence":0,"warnings":[],"lines":[{"name":"","sku":"","category":"","quantity":0,"unit":"","unitCost":0,"lineTotal":0,"confidence":0}]}',
-            'Cada línea: nombre tal como aparece, código/SKU si se ve, categoría breve, cantidad, unidad, costo unitario y/o total de línea, confianza 0 a 1.',
-            'Si un dato no se lee, déjalo vacío o 0 y agrega un aviso en warnings. Montos sin símbolos ni separadores de miles.',
+            '{"supplier":"","date":"YYYY-MM-DD","invoiceNumber":"","currency":"USD","total":0,"confidence":0,"warnings":[],"lines":[{"name":"","sku":"","category":"","packageQuantity":0,"unitsPerPackage":1,"totalUnits":0,"packageCost":0,"unitCost":0,"lineTotal":0,"unit":"und","confidence":0}]}',
+            'Cada línea: name = descripción completa sin perder presentación ni (Empaque xN Unid.); packageQuantity = Cant. de empaques; unitsPerPackage = N del empaque (1 si no dice); totalUnits = packageQuantity × unitsPerPackage (0.50 x24 = 12); packageCost = Ref. unitaria USD por empaque; lineTotal = Ref. total USD de la línea; unitCost = packageCost / unitsPerPackage. Categoría breve, SKU solo si se ve, confianza 0 a 1.',
+            'Si un dato no se lee, déjalo vacío o 0 y agrega un aviso en español en warnings. Montos numéricos sin símbolos ni separadores de miles, decimal con punto.',
           ].join(' '),
         },
         { type: 'image_url', image_url: { url: `data:${mimeType};base64,${data}` } },

@@ -17,9 +17,41 @@ assert.equal(parsed.currency, 'VES');
 assert.ok(parsed.warnings.some((w) => w.includes('no coincide')), 'avisa total vs suma');
 assert.ok(parsed.warnings.some((w) => w.includes('poca seguridad')), 'avisa lectura dudosa');
 assert.equal(convertInvoiceLineToUsd(parsed.lines[0], 'VES', 950).unitCostUsd, 0.65);
+assert.ok(parsed.warnings.some((w) => w.includes('Solo se leyeron montos en bolívares')), 'fallback solo Bs avisa en español');
 assert.equal(invoiceDuplicateKey('Distribuidora Prueba', 'F-001'), invoiceDuplicateKey('DISTRIBUIDORA PRUEBA', 'F001'));
 assert.equal(invoiceDuplicateKey('X', ''), '');
 assert.throws(() => parseInvoiceAiPayload({ lines: [] }));
+
+
+// Fixture nota de entrega 25051: solo columnas Ref. USD, Bs ignorados.
+const refInvoice = parseInvoiceAiPayload({
+  supplier: 'YORDI SUAREZ', date: '28/09/2026', invoiceNumber: '25051',
+  currency: 'VES', total: 232493.95, totalRef: 109.89, confidence: 0.92,
+  warnings: ['currency is VES but total is in USD format'],
+  lines: [
+    { name: 'ACEITE LA PAMPA 500ML (Empaque x12 Unid.)', category: 'Víveres', packageQuantity: 1, unitsPerPackage: 12, totalUnits: 12, packageCost: 17.42, unitCost: 1.4517, lineTotal: 17.42, confidence: 0.95 },
+    { name: 'LECHE COMPLETA KALY 120G (Empaque x24 Unid.)', packageQuantity: 0.5, unitsPerPackage: 24, totalUnits: 12, packageCost: 34.55, lineTotal: 17.28, confidence: 0.95 },
+    { name: 'PAÑAL BABY FINGER ROJO G*18 (Empaque x12 Unid.)', quantity: 0.5, packageCost: 42.38, lineTotal: 21.19, confidence: 0.9 },
+    { name: 'VENTILADOR B 18 PULGADA (Empaque x1 Unid.)', packageQuantity: 3, unitsPerPackage: 1, totalUnits: 3, packageCost: 18, lineTotal: 54, confidence: 0.9 },
+  ],
+});
+assert.equal(refInvoice.currency, 'USD', 'Ref. manda sobre Bs');
+assert.equal(refInvoice.total, 109.89, 'total final Ref. USD');
+assert.equal(refInvoice.date, '2026-09-28');
+assert.equal(refInvoice.invoiceNumber, '25051');
+assert.equal(refInvoice.supplier, '', 'Yordi Suarez es cliente, no proveedor');
+assert.equal(refInvoice.lines[1].packageQuantity, 0.5);
+assert.equal(refInvoice.lines[1].unitsPerPackage, 24);
+assert.equal(refInvoice.lines[1].totalUnits, 12, '0.5 empaque x24 = 12 unidades');
+assert.equal(refInvoice.lines[1].quantity, 12);
+assert.equal(refInvoice.lines[1].packageCost, 34.55);
+assert.equal(refInvoice.lines[1].unitCost, 1.44);
+assert.equal(refInvoice.lines[1].lineTotal, 17.28, 'subtotal Ref. línea');
+assert.equal(refInvoice.lines[2].unitsPerPackage, 12, 'unidades desde Empaque x12');
+assert.equal(refInvoice.lines[2].totalUnits, 6);
+assert.equal(convertInvoiceLineToUsd(refInvoice.lines[1], refInvoice.currency, 950).unitCostUsd, 1.44, 'USD no se divide por tasa');
+assert.ok(refInvoice.warnings.every((w) => !/currency is|USD format/i.test(w)), 'avisos en español');
+console.log('invoice-ai: fixture 25051 Ref. USD, empaques y 0.5x24 OK');
 
 const client = readFileSync(new URL('../src/services/invoiceAiClient.ts', import.meta.url), 'utf8');
 const api = readFileSync(new URL('../api/scan-invoice.ts', import.meta.url), 'utf8');
@@ -35,6 +67,10 @@ assert.ok(api.includes('Falta OPENROUTER_API_KEY en Vercel Production'), 'diagn�
 assert.ok(api.includes('SESSION_INVALID'), 'diagnóstico sesión');
 const lotUi = readFileSync(new URL('../src/components/PurchaseLotManager.tsx', import.meta.url), 'utf8');
 assert.ok(lotUi.includes('temporalmente a OpenRouter'), 'UI dice OpenRouter');
+assert.ok(api.includes('extrae SOLO las columnas Ref. en dólares'), 'prompt solo Ref. USD');
+assert.ok(api.includes('packageQuantity') && api.includes('unitsPerPackage'), 'prompt empaques separados');
+assert.ok(lotUi.includes('Cant. empaques') && lotUi.includes('Und. por empaque') && lotUi.includes('Subtotal Ref.'), 'tabla empaques/subtotal');
+assert.ok(lotUi.includes('FACT-${result.invoiceNumber'), 'número factura como lote');
 assert.ok(!lotUi.includes('temporalmente a Gemini'), 'UI ya no dice Gemini');
 
 assert.deepEqual(parseOpenRouterModels(' modelo/a:free, modelo/b ,modelo/a:free '), ['modelo/a:free', 'modelo/b']);

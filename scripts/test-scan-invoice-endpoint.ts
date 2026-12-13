@@ -54,11 +54,14 @@ process.env.SUPABASE_ANON_KEY = 'anon-prueba';
 
 let openRouterCalls = 0;
 let openRouterMode: 'fallback' | 'auth' = 'fallback';
+let lastPrompt = '';
 (globalThis as any).fetch = async (url: string, init: any) => {
   if (String(url).includes('/auth/v1/user')) return { ok: true, status: 200, json: async () => ({ id: 'u1' }) };
   assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
   openRouterCalls += 1;
-  const model = JSON.parse(init.body).model;
+  const request = JSON.parse(init.body);
+  const model = request.model;
+  lastPrompt = request.messages[0].content[0].text;
   if (openRouterMode === 'auth') return { ok: false, status: 401, json: async () => ({}) };
   if (model === 'modelo/a:free') return { ok: false, status: 429, json: async () => ({}) };
   return {
@@ -73,6 +76,8 @@ result = await call({ method: 'POST', headers: authHeaders, body: JSON.stringify
 assert.equal(result.status, 200);
 assert.ok(String(result.payload.result).includes('ARROZ'));
 assert.equal(openRouterCalls, 2, '429 pasa al siguiente modelo');
+assert.ok(lastPrompt.includes('extrae SOLO las columnas Ref. en dólares'), 'prompt endpoint solo Ref. USD');
+assert.ok(lastPrompt.includes('packageQuantity') && lastPrompt.includes('0.50 x24 = 12'), 'prompt endpoint empaques');
 
 // Body como objeto + clave rechazada en todos -> 502 con causa, nunca 500.
 openRouterMode = 'auth';
