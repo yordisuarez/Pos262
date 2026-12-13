@@ -27,6 +27,9 @@ interface LotLine {
   sku: string;
   category: string;
   quantity: string;
+  packageQuantity: string;
+  unitsPerPackage: string;
+  packageCostUsd: string;
   unitCostUsd: string;
   salePriceUsd: string;
   manualTransportUsd: string;
@@ -44,7 +47,7 @@ const num = (value: string) => parseFloat(value.replace(',', '.')) || 0;
 const money = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const newLine = (): LotLine => ({
   id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-  name: '', sku: '', category: 'General', quantity: '1', unitCostUsd: '',
+  name: '', sku: '', category: 'General', quantity: '1', packageQuantity: '1', unitsPerPackage: '1', packageCostUsd: '', unitCostUsd: '',
   salePriceUsd: '', manualTransportUsd: '', decision: 'undecided', matchedProductId: '',
 });
 const loadAliases = (): Record<string, string> => {
@@ -88,6 +91,26 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
   const updateLine = (id: string, patch: Partial<LotLine>) =>
     setLines((prev) => prev.map((line) => line.id === id ? { ...line, ...patch } : line));
 
+  // Empaques x unidades y Ref. por empaque se mantienen cuadrados con
+  // unidades totales y costo por unidad que entran a stock.
+  const updatePackageLine = (line: LotLine, patch: Partial<LotLine>) => {
+    const next = { ...line, ...patch };
+    const units = Math.max(0, num(next.unitsPerPackage)) || 1;
+    if (patch.packageQuantity !== undefined || patch.unitsPerPackage !== undefined) {
+      next.quantity = String(Number((num(next.packageQuantity) * units).toFixed(3)));
+    }
+    if (patch.quantity !== undefined) {
+      next.packageQuantity = String(Number((num(next.quantity) / units).toFixed(3)));
+    }
+    if (patch.packageCostUsd !== undefined || patch.unitsPerPackage !== undefined) {
+      next.unitCostUsd = next.packageCostUsd.trim() === '' ? next.unitCostUsd : String(round4(num(next.packageCostUsd) / units));
+    }
+    if (patch.unitCostUsd !== undefined) {
+      next.packageCostUsd = next.unitCostUsd.trim() === '' ? '' : String(round4(num(next.unitCostUsd) * units));
+    }
+    updateLine(line.id, next);
+  };
+
   const addPhotos = (files: FileList | null) => {
     if (!files) return;
     const accepted = Array.from(files).filter((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)).slice(0, 8);
@@ -118,11 +141,18 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
         if (key) knownKeys.add(key);
         const { lines: aiLines, ...header } = result;
         setInvoices((prev) => [...prev, { ...header, photoId: photo.id, duplicate }]);
+        if (result.date) setDate(result.date);
+        if (result.invoiceNumber) {
+          const invoiceLot = `FACT-${result.invoiceNumber.trim().replace(/[^A-Za-z0-9-]+/g, '-')}`;
+          setLotNumber((current) => current.startsWith('LOTE-') || current === invoiceLot ? invoiceLot : current);
+        }
         const mapped = aiLines.map((line) => {
           const converted = convertInvoiceLineToUsd(line, result.currency, exchangeRate);
           return {
             ...newLine(), name: line.name, sku: line.sku, category: line.category || 'General',
-            quantity: String(line.quantity), unitCostUsd: String(converted.unitCostUsd),
+            quantity: String(line.totalUnits), packageQuantity: String(line.packageQuantity),
+            unitsPerPackage: String(line.unitsPerPackage), packageCostUsd: String(converted.packageCostUsd),
+            unitCostUsd: String(converted.unitCostUsd),
             confidence: line.confidence,
           };
         });
@@ -148,15 +178,23 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
       const acceptedId = line.decision === 'accept' ? line.matchedProductId : match?.kind === 'exact' || match?.kind === 'alias' ? match.product?.id : '';
       return {
         ...line, quantity: num(line.quantity), unitCostUsd: num(line.unitCostUsd),
+        packageQuantity: num(line.packageQuantity), unitsPerPackage: num(line.unitsPerPackage) || 1,
+        packageCostUsd: num(line.packageCostUsd),
         manualTransportUsd: line.manualTransportUsd.trim() === '' ? null : num(line.manualTransportUsd),
         matchKey: acceptedId || 'new',
       };
     });
     const grouped = groupLotLines(numeric);
-    setLines(grouped.map((line) => ({
-      ...line, quantity: String(line.quantity), unitCostUsd: String(line.unitCostUsd),
-      manualTransportUsd: line.manualTransportUsd === null ? '' : String(line.manualTransportUsd),
-    })));
+    setLines(grouped.map((line) => {
+      const units = line.unitsPerPackage || 1;
+      return {
+        ...line, quantity: String(line.quantity), unitCostUsd: String(line.unitCostUsd),
+        packageQuantity: String(Number((line.quantity / units).toFixed(3))),
+        unitsPerPackage: String(units),
+        packageCostUsd: String(round4(line.unitCostUsd * units)),
+        manualTransportUsd: line.manualTransportUsd === null ? '' : String(line.manualTransportUsd),
+      };
+    }));
     setFeedback({ type: 'ok', text: 'Productos repetidos agrupados. Revisa cantidades y costos.' });
   };
 
@@ -242,7 +280,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
             type: 'load', productId: product.id, productName: product.name, productSku: product.sku,
             toBranchId: branch.id, toBranchName: branch.name, quantity: item.quantity,
             cashierId: cashier.id, cashierName: cashier.name,
-            notes: `Lote ${lotNumber} · ${date} · Factura ${money(item.unitCost)}/und · Transporte ${money(item.transportUsd)} · Costo real ${money(item.realUnitCost)}/und`,
+            notes: `Lote ${lotNumber} · ${date} · ${item.line.packageQuantity} empaque(s) x${item.line.unitsPerPackage} = ${item.quantity} und · Ref. ${money(num(item.line.packageCostUsd))}/empaque · Subtotal ${money(item.quantity * item.unitCost)} · Transporte ${money(item.transportUsd)} · Costo real ${money(item.realUnitCost)}/und`,
             createdAt: now, updatedAt: now, syncStatus: 'pending',
           };
           await db.stockTransfers.put(movement);
@@ -283,7 +321,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
             <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900"><Layers className="h-5 w-5 text-[#76B900]" /> Nuevo lote de compra</h2>
             <p className="mt-1 text-xs font-semibold text-slate-500">Foto, revisión y confirmación. Nada entra al inventario hasta confirmar.</p>
           </div>
-          <span className="rounded-full bg-[#F7FEE7] px-3 py-1 text-xs font-extrabold text-[#3F6212]">{lotNumber}</span>
+          <label className="min-w-44"><span className={labelClass}>Número de lote</span><input value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} className={inputClass} /></label>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -312,7 +350,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
           )}
           {invoices.map((invoice) => (
             <div key={invoice.photoId} className={`mt-3 rounded-lg border px-3 py-2 text-xs font-bold ${invoice.duplicate || invoice.warnings.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#76B900]/40 bg-[#F7FEE7] text-[#3F6212]'}`}>
-              <b>{invoice.supplier || 'Proveedor no leído'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · Total {invoice.currency} {invoice.total.toFixed(2)}
+              <b>{invoice.supplier || 'Proveedor no leído'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · Total Ref. {invoice.currency} {invoice.total.toFixed(2)}
               {invoice.duplicate && <p className="mt-1">⚠ Esta factura ya estaba en este lote o confirmada antes en este dispositivo. Verifica que no dupliques stock.</p>}
               {invoice.warnings.map((warning) => <p key={warning} className="mt-1">⚠ {warning}</p>)}
             </div>
@@ -354,14 +392,17 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
                   <label className="col-span-2 lg:col-span-4"><span className={labelClass}>Nombre en factura</span><input value={line.name} onChange={(e) => updateLine(line.id, { name: e.target.value, decision: 'undecided', matchedProductId: '' })} placeholder="Ej. HARINA PAN 1KG" className={inputClass} /></label>
                   <label className="lg:col-span-2"><span className={labelClass}>SKU opcional</span><input value={line.sku} onChange={(e) => updateLine(line.id, { sku: e.target.value, decision: 'undecided', matchedProductId: '' })} className={inputClass} /></label>
                   <label className="lg:col-span-2"><span className={labelClass}>Categoría</span><input value={line.category} onChange={(e) => updateLine(line.id, { category: e.target.value })} className={inputClass} /></label>
-                  <label><span className={labelClass}>Cantidad</span><input type="number" min="0" step="any" value={line.quantity} onChange={(e) => updateLine(line.id, { quantity: e.target.value })} className={inputClass} /></label>
-                  <label><span className={labelClass}>Costo factura $</span><input type="number" min="0" step="any" value={line.unitCostUsd} onChange={(e) => updateLine(line.id, { unitCostUsd: e.target.value })} className={inputClass} /></label>
+                  <label><span className={labelClass}>Cant. empaques</span><input type="number" min="0" step="any" value={line.packageQuantity} onChange={(e) => updatePackageLine(line, { packageQuantity: e.target.value })} className={inputClass} /></label>
+                  <label><span className={labelClass}>Und. por empaque</span><input type="number" min="0" step="any" value={line.unitsPerPackage} onChange={(e) => updatePackageLine(line, { unitsPerPackage: e.target.value })} className={inputClass} /></label>
+                  <label><span className={labelClass}>Und. totales</span><input type="number" min="0" step="any" value={line.quantity} onChange={(e) => updatePackageLine(line, { quantity: e.target.value })} className={inputClass} /></label>
+                  <label><span className={labelClass}>Ref. por empaque $</span><input type="number" min="0" step="any" value={line.packageCostUsd} onChange={(e) => updatePackageLine(line, { packageCostUsd: e.target.value })} className={inputClass} /></label>
+                  <label><span className={labelClass}>Ref. por unidad $</span><input type="number" min="0" step="any" value={line.unitCostUsd} onChange={(e) => updatePackageLine(line, { unitCostUsd: e.target.value })} className={inputClass} /></label>
                   <label><span className={labelClass}>Precio venta $</span><input type="number" min="0" step="any" value={line.salePriceUsd} onChange={(e) => updateLine(line.id, { salePriceUsd: e.target.value })} placeholder={match?.product ? String(match.product.priceUsd) : 'Auto'} className={inputClass} /></label>
                   <label><span className={labelClass}>Transporte manual $</span><input type="number" min="0" step="any" value={line.manualTransportUsd} onChange={(e) => updateLine(line.id, { manualTransportUsd: e.target.value })} placeholder={money(transportUsd)} className={`${inputClass} ${line.manualTransportUsd ? 'border-amber-400' : ''}`} /></label>
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600">
-                  <span><Truck className="mr-1 inline h-4 w-4 text-[#76B900]" />Transporte {money(transportUsd)} · Costo real unidad <b className="text-[#3F6212]">{money(realUnit)}</b></span>
+                  <span><Truck className="mr-1 inline h-4 w-4 text-[#76B900]" />Subtotal Ref. <b>{money(quantity * num(line.unitCostUsd))}</b> · Transporte {money(transportUsd)} · Costo real unidad <b className="text-[#3F6212]">{money(realUnit)}</b></span>
                   <button type="button" onClick={() => setLines((prev) => prev.length > 1 ? prev.filter((l) => l.id !== line.id) : prev)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-extrabold text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /> Quitar</button>
                 </div>
 

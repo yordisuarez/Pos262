@@ -3,10 +3,16 @@
 En **Compras → Nuevo lote / Facturas**, sube hasta 8 fotos JPG/PNG/WEBP y toca
 **Procesar foto(s) con IA**. Se procesan una por una y los datos caen en la
 misma tabla editable: proveedor, fecha, número de factura, moneda, total,
-productos, cantidades y costos. Nada entra al inventario hasta confirmar el
-lote. Si la suma no coincide con el total, si una lectura es dudosa o si la
-factura ya estaba en el lote/confirmada antes en ese dispositivo, sale aviso
-amarillo. Los montos en bolívares se convierten a USD con la tasa actual.
+productos, empaques, unidades por empaque, unidades totales y costos.
+Nada entra al inventario hasta confirmar el lote. Si la suma no coincide
+con el total, si una lectura es dudosa o si la factura ya estaba en el
+lote/confirmada antes en ese dispositivo, sale aviso amarillo.
+
+En notas/facturas con columnas **Ref. unitaria** y **Ref. total**, se extraen
+solo esos montos en dólares y se ignoran Precio Unitario/Total en bolívares.
+El número de factura se propone como lote `FACT-<número>` editable y la fecha
+de la factura como fecha de compra. Solo si no hay montos Ref./USD se usa el
+fallback en bolívares convertido con la tasa actual, con aviso.
 
 ## La foto nunca se guarda
 
