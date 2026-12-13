@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { buildReceivables, lotPayableId, payableBalanceUsd, shouldCreateLotPayable, supplierSuggestions, totalPayablesUsd } from '../src/utils/accounts';
+const customer:any={id:'c1',name:'Ana',documentId:'1',creditLimitUsd:0,balanceUsd:999,createdAt:'',syncStatus:'synced'};
+const sale=(id:string,pendingUsd:number):any=>({id,customerId:'c1',pendingUsd,createdAt:id});
+let r=buildReceivables([customer],[sale('1',10),sale('2',0),sale('3',5.25)]);
+assert.equal(r.totalUsd,15.25); assert.equal(r.customerCount,1);
+const payable:any={id:'p1',supplierName:'Prov',issueDate:'2026-12-13',totalUsd:100,payments:[{id:'a',amountUsd:30,createdAt:''}],source:'manual',createdAt:'',updatedAt:'',syncStatus:'pending'};
+assert.equal(payableBalanceUsd(payable),70); assert.equal(totalPayablesUsd([payable]),70);
+assert.equal(lotPayableId('FACT-30874'),'payable-lot-fact-30874');
+assert.equal(shouldCreateLotPayable(true,100,20),true);
+assert.equal(shouldCreateLotPayable(false,100,100),false);
+assert.equal(shouldCreateLotPayable(true,100,100),false);
+assert.deepEqual(supplierSuggestions(['Mayor 07','mayor 07','Otro'],'may'),['Mayor 07']);
+console.log('accounts ok');

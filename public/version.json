@@ -1,9 +1,9 @@
 {
-  "version": "v1.0.17",
-  "updatedAt": "2026-12-13T02:45:00Z",
+  "version": "v1.0.18",
+  "updatedAt": "2026-12-13T15:40:00Z",
   "changes": [
-    "Cámara en la app para tomar foto de factura con recuadro guía, repetir, otra página y procesar con IA; cargar archivo sigue disponible",
-    "Solo números impresos: tachaduras y marcas manuscritas se ignoran",
-    "Total factura no leído se calcula desde productos y diferencia mercancía vs total visible; transporte se reparte al cargar líneas"
+    "Cuentas por cobrar: total USD/Bs, clientes con deuda real, detalle, abono parcial y Cobrar todo con registro permanente",
+    "Cuentas por pagar a proveedores: manual o automática desde lote a crédito, proveedor con sugerencias, abonos y marcar pagada",
+    "Al confirmar lote: proveedor, crédito/cuenta por pagar, abono inicial y vencimiento sin duplicar por lote"
   ]
 }

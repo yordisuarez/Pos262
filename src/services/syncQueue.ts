@@ -17,6 +17,7 @@ import type {
   Branch,
   BusinessSettings,
   Cashier,
+  AccountPayable,
   Customer,
   CustomerPaymentRecord,
   Expense,
@@ -103,6 +104,7 @@ const FULL_WIPE_ENTITY_TYPES: SyncEntityType[] = [
   'shift',
   'stockTransfer',
   'supplierQuote',
+  'accountPayable',
   'expense',
   'branch',
 ];
@@ -159,6 +161,7 @@ export function computePendingSyncSummary(params: {
   expenses: Expense[];
   customers: Customer[];
   customerPayments?: CustomerPaymentRecord[];
+  accountsPayable?: AccountPayable[];
   products: Product[];
   supplierQuotes: SupplierQuote[];
   cashiers?: Cashier[];
@@ -174,6 +177,7 @@ export function computePendingSyncSummary(params: {
     (r) => r.syncStatus === 'pending'
   ).length;
   const pendingQuotes = params.supplierQuotes.filter((q) => q.syncStatus === 'pending').length;
+  const pendingPayables = (params.accountsPayable ?? []).filter((a) => a.syncStatus === 'pending').length;
   const pendingCashiers = (params.cashiers ?? []).filter((c) => c.syncStatus === 'pending').length;
   const pendingQueueItems = params.syncQueue.filter((q) => q.syncStatus === 'pending').length;
   const pendingSettings = params.businessSettings?.syncStatus === 'pending' ? 1 : 0;
@@ -189,6 +193,7 @@ export function computePendingSyncSummary(params: {
     pendingCustomers +
     pendingCustomerPayments +
     pendingQuotes +
+    pendingPayables +
     pendingCashiers +
     pendingDeleteOps +
     pendingProductPriceOps +
@@ -261,13 +266,14 @@ async function upsertSyncRecordsInBatches(
 }
 
 async function buildAllLocalSyncRows(userId: string, now: string): Promise<CloudSyncRecordRow[]> {
-  const [branches, cashiers, products, customers, customerPayments, sales, shifts, transfers, quotes, expenses] =
+  const [branches, cashiers, products, customers, customerPayments, accountsPayable, sales, shifts, transfers, quotes, expenses] =
     await Promise.all([
       db.branches.toArray(),
       db.cashiers.toArray(),
       db.products.toArray(),
       db.customers.toArray(),
       db.customerPayments.toArray(),
+      db.accountsPayable.toArray(),
       db.sales.toArray(),
       db.shifts.toArray(),
       db.stockTransfers.toArray(),
@@ -306,6 +312,7 @@ async function buildAllLocalSyncRows(userId: string, now: string): Promise<Cloud
   pushCollection('product', products);
   pushCollection('customer', customers);
   pushCollection('customerPayment', customerPayments);
+  pushCollection('accountPayable', accountsPayable);
   pushCollection('sale', sales);
   pushCollection('shift', shifts);
   pushCollection('stockTransfer', transfers);
@@ -394,6 +401,7 @@ function localTableForEntity(entityType: SyncEntityType): any | null {
     case 'product': return db.products;
     case 'customer': return db.customers;
     case 'customerPayment': return db.customerPayments;
+    case 'accountPayable': return db.accountsPayable;
     case 'sale': return db.sales;
     case 'shift': return db.shifts;
     case 'stockTransfer': return db.stockTransfers;
@@ -421,6 +429,7 @@ async function mergePulledRecordsIntoIndexedDB(
       db.products,
       db.customers,
       db.customerPayments,
+      db.accountsPayable,
       db.sales,
       db.shifts,
       db.stockTransfers,
@@ -574,6 +583,11 @@ async function mergePulledRecordsIntoIndexedDB(
                 syncedAt,
               });
             }
+            break;
+          }
+          case 'accountPayable': {
+            const local = await db.accountsPayable.get(row.record_id);
+            if (shouldApply(local)) { await db.accountsPayable.put(incoming as unknown as AccountPayable); mergedCount += 1; }
             break;
           }
           case 'sale': {
@@ -831,6 +845,7 @@ async function executeSyncQueue(options?: {
       pendingExpenses,
       pendingCustomers,
       pendingCustomerPayments,
+      pendingAccountsPayable,
       pendingProducts,
       pendingBranches,
       pendingCashiers,
@@ -844,6 +859,7 @@ async function executeSyncQueue(options?: {
       db.expenses.where('syncStatus').equals('pending').toArray(),
       db.customers.where('syncStatus').equals('pending').toArray(),
       db.customerPayments.where('syncStatus').equals('pending').toArray(),
+      db.accountsPayable.where('syncStatus').equals('pending').toArray(),
       db.products.where('syncStatus').equals('pending').toArray(),
       db.branches.where('syncStatus').equals('pending').toArray(),
       db.cashiers.where('syncStatus').equals('pending').toArray(),
@@ -884,6 +900,7 @@ async function executeSyncQueue(options?: {
     appendPending('product', pendingProducts.filter((product) => !isKnownDemoProduct(product)));
     appendPending('customer', pendingCustomers);
     appendPending('customerPayment', pendingCustomerPayments);
+    appendPending('accountPayable', pendingAccountsPayable);
     appendPending('sale', pendingSales);
     appendPending('shift', pendingShifts);
     appendPending('stockTransfer', pendingTransfers);
@@ -1044,6 +1061,7 @@ async function executeSyncQueue(options?: {
           db.expenses,
           db.customers,
           db.customerPayments,
+          db.accountsPayable,
           db.products,
           db.branches,
           db.cashiers,
@@ -1267,6 +1285,7 @@ export async function resetAllUserData(userId: string | null): Promise<{
       db.shifts,
       db.stockTransfers,
       db.supplierQuotes,
+      db.accountsPayable,
       db.expenses,
       db.syncQueue,
       db.branches,
@@ -1281,6 +1300,7 @@ export async function resetAllUserData(userId: string | null): Promise<{
         db.shifts.clear(),
         db.stockTransfers.clear(),
         db.supplierQuotes.clear(),
+        db.accountsPayable.clear(),
         db.expenses.clear(),
         db.syncQueue.clear(),
         db.branches.clear(),
@@ -1369,6 +1389,8 @@ export function formatSyncEntityLabel(entityType: SyncEntityType): string {
       return 'Usuario interno';
     case 'customerPayment':
       return 'Abono de cliente';
+    case 'accountPayable':
+      return 'Cuenta por pagar';
     case 'businessSettings':
       return 'Configuración';
   }

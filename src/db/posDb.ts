@@ -3,6 +3,7 @@ import type {
   Branch,
   BusinessSettings,
   Cashier,
+  AccountPayable,
   Customer,
   CustomerPaymentRecord,
   Expense,
@@ -25,6 +26,7 @@ class Pos262Database extends Dexie {
   products!: EntityTable<Product, 'id'>;
   customers!: EntityTable<Customer, 'id'>;
   customerPayments!: EntityTable<CustomerPaymentRecord, 'id'>;
+  accountsPayable!: EntityTable<AccountPayable, 'id'>;
   sales!: EntityTable<Sale, 'id'>;
   shifts!: EntityTable<Shift, 'id'>;
   stockTransfers!: EntityTable<StockTransfer, 'id'>;
@@ -105,6 +107,22 @@ class Pos262Database extends Dexie {
       products: 'id, sku, barcode, name, category, syncStatus',
       customers: 'id, name, documentId, phone, syncStatus',
       customerPayments: 'id, customerId, createdAt, syncStatus, kind, reversalOfId',
+      sales: 'id, receiptNumber, branchId, shiftId, customerId, createdAt, syncStatus',
+      shifts: 'id, branchId, cashierId, status, openedAt, syncStatus',
+      stockTransfers: 'id, type, productId, fromBranchId, toBranchId, createdAt, syncStatus',
+      supplierQuotes: 'id, productId, supplierName, unitCostUsd, updatedAt, syncStatus',
+      expenses: 'id, branchId, type, expenseDate, createdAt, syncStatus',
+      syncQueue: 'id, entityType, entityId, syncStatus, timestamp',
+      settings: 'key',
+    });
+    // v7: cuentas por pagar; solo agrega tabla, no toca datos existentes.
+    this.version(7).stores({
+      branches: 'id, code, name, syncStatus',
+      cashiers: 'id, userId, name, role, branchId, syncStatus',
+      products: 'id, sku, barcode, name, category, syncStatus',
+      customers: 'id, name, documentId, phone, syncStatus',
+      customerPayments: 'id, customerId, createdAt, syncStatus, kind, reversalOfId',
+      accountsPayable: 'id, supplierName, lotId, dueDate, updatedAt, syncStatus',
       sales: 'id, receiptNumber, branchId, shiftId, customerId, createdAt, syncStatus',
       shifts: 'id, branchId, cashierId, status, openedAt, syncStatus',
       stockTransfers: 'id, type, productId, fromBranchId, toBranchId, createdAt, syncStatus',
@@ -398,6 +416,7 @@ export async function isolateLocalDatabaseForUser(userId: string | null): Promis
         db.products,
         db.customers,
         db.customerPayments,
+        db.accountsPayable,
         db.sales,
         db.shifts,
         db.stockTransfers,
@@ -415,6 +434,7 @@ export async function isolateLocalDatabaseForUser(userId: string | null): Promis
           // Solo la copia local al cambiar de cuenta; en la nube el
           // registro permanece y vuelve a bajar para su cuenta.
           db.customerPayments.clear(),
+          db.accountsPayable.clear(),
           db.sales.clear(),
           db.shifts.clear(),
           db.stockTransfers.clear(),
