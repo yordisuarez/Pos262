@@ -350,7 +350,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
           )}
           {invoices.map((invoice) => (
             <div key={invoice.photoId} className={`mt-3 rounded-lg border px-3 py-2 text-xs font-bold ${invoice.duplicate || invoice.warnings.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#76B900]/40 bg-[#F7FEE7] text-[#3F6212]'}`}>
-              <b>{invoice.supplier || 'Proveedor no leído'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · Total Ref. {invoice.currency} {invoice.total.toFixed(2)}
+              <b>{invoice.supplier || 'Factura leída'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · Total Ref. {invoice.currency} {invoice.total.toFixed(2)}
               {invoice.duplicate && <p className="mt-1">⚠ Esta factura ya estaba en este lote o confirmada antes en este dispositivo. Verifica que no dupliques stock.</p>}
               {invoice.warnings.map((warning) => <p key={warning} className="mt-1">⚠ {warning}</p>)}
             </div>

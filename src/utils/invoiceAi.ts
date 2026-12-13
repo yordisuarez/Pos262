@@ -63,20 +63,23 @@ const parseDate = (value: unknown) => {
   return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
 };
 const spanishWarning = (warning: string) => {
-  if (/currency is ves|total is in usd|usd format/i.test(warning)) {
-    return 'Se usaron solo los montos Ref. en dólares; verifica el total en la tabla.';
-  }
+  // Avisos que no ayudan a validar montos: no alarmar por proveedor/campos.
+  if (/proveedor|supplier|no se encontr[oó].*proveedor|campo .*ref|ref\. (unitaria|total) en d[oó]lares.*no est[aá] presente|se us[oó] el valor de la columna/i.test(warning)) return '';
+  if (/currency is ves|total is in usd|usd format/i.test(warning)) return 'Se usaron solo los Ref. USD; verifica el total.';
   if (/^[a-z0-9 ,.:;()/-]+$/i.test(warning) && /\b(the|is|but|total|currency|format|missing|unclear)\b/i.test(warning)) {
-    return 'La IA dejó un aviso de lectura dudosa; verifica esta factura en la tabla.';
+    return 'Lectura dudosa; verifica la tabla.';
   }
-  return warning;
+  return warning.length > 110 ? `${warning.slice(0, 107).trim()}…` : warning;
 };
+const nearTenTimes = (smaller: number, larger: number) =>
+  smaller > 0 && larger > 0 && larger / smaller >= 8 && larger / smaller <= 12;
 
 export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
   const data = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, any>;
   if (!data || typeof data !== 'object') throw new Error('La IA devolvió un formato no válido.');
   const rawLines = Array.isArray(data.lines) ? data.lines : Array.isArray(data.items) ? data.items : [];
   let packageMismatch = false;
+  let decimalLineCorrections = 0;
 
   const lines = rawLines.slice(0, 200).map((item: any) => {
     const name = text(item?.name ?? item?.nombre ?? item?.descripcion ?? item?.description, 180);
@@ -98,11 +101,11 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
     if (explicitTotalUnits > 0 && Math.abs(explicitTotalUnits - totalUnits) > 0.001) packageMismatch = true;
 
     let lineTotal = firstFinite(
-      item?.lineTotal, item?.line_total, item?.refTotal, item?.ref_total,
+      item?.lineTotal, item?.line_total, item?.secondRef, item?.ref2, item?.refTotal, item?.ref_total,
       item?.totalRef, item?.subtotal, item?.total,
     );
     let packageCost = firstFinite(
-      item?.packageCost, item?.package_cost, item?.refUnit, item?.ref_unit,
+      item?.packageCost, item?.package_cost, item?.firstRef, item?.ref1, item?.refUnit, item?.ref_unit,
       item?.refUnitaria, item?.costoEmpaque, item?.costoPorEmpaque,
     );
     let unitCost = firstFinite(
@@ -113,6 +116,16 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
       // Ref. unitaria es por empaque cuando la descripción trae Empaque xN.
       if (unitsPerPackage > 1) packageCost = legacyUnitCost;
       else unitCost = legacyUnitCost;
+    }
+    // Decimal corrido en una línea: Cant×primera Ref. debe dar segunda Ref.
+    // Solo se corrige el valor 8-12x menor si al multiplicarlo por 10 cuadra mejor.
+    if (packageQuantity > 0 && packageCost > 0 && lineTotal > 0) {
+      const expected = packageQuantity * packageCost;
+      if (nearTenTimes(expected, lineTotal) && Math.abs(expected * 10 - lineTotal) < Math.abs(expected - lineTotal)) {
+        packageCost *= 10; unitCost = 0; decimalLineCorrections += 1;
+      } else if (nearTenTimes(lineTotal, expected) && Math.abs(lineTotal * 10 - expected) < Math.abs(lineTotal - expected)) {
+        lineTotal *= 10; decimalLineCorrections += 1;
+      }
     }
     if (!lineTotal && packageQuantity > 0 && packageCost > 0) lineTotal = packageQuantity * packageCost;
     if (!lineTotal && totalUnits > 0 && unitCost > 0) lineTotal = totalUnits * unitCost;
@@ -145,26 +158,32 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
   const currency = hasRefUsd || ['USD', '$', 'DOLARES', 'DÓLARES', 'REF', 'REFERENCIA'].includes(currencyRaw)
     ? 'USD'
     : ['VES', 'BS', 'BOLIVARES', 'BOLÍVARES'].includes(currencyRaw) ? 'VES' : 'UNKNOWN';
-  const total = round2(Math.max(0, firstFinite(
-    data.totalRef, data.total_ref, data.totalUsd, data.totalUSD, data.total, data.totalAmount,
+  let total = round2(Math.max(0, firstFinite(
+    data.totaleRef, data.totalRef, data.total_ref, data.totalUsd, data.totalUSD, data.total, data.totalAmount,
   )));
   const linesTotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
+  let decimalTotalCorrection = false;
+  if (nearTenTimes(total, linesTotal) && Math.abs(total * 10 - linesTotal) < Math.abs(total - linesTotal)) {
+    total = round2(total * 10);
+    decimalTotalCorrection = true;
+  }
   const warnings = Array.isArray(data.warnings)
     ? data.warnings.map((w: unknown) => spanishWarning(text(w, 220))).filter(Boolean).slice(0, 10)
     : [];
 
-  if (currency === 'UNKNOWN') warnings.push('No se detectó la moneda; se asumió USD. Verifica los costos.');
-  if (currency === 'VES') warnings.push('Solo se leyeron montos en bolívares; se convertirán con la tasa actual. Verifica la tabla.');
-  if (packageMismatch) warnings.push('Las unidades totales no cuadran con empaques por unidades; se calcularon como Cant. × unidades por empaque.');
+  if (currency === 'UNKNOWN') warnings.push('Moneda no detectada; se asumió USD.');
+  if (currency === 'VES') warnings.push('Solo Bs; se convierte con la tasa actual.');
+  if (packageMismatch) warnings.push('Unidades recalculadas: Cant. × und./empaque.');
+  if (decimalTotalCorrection) warnings.push(`Total Ref. corregido a ${total.toFixed(2)} por decimal; verifica.`);
+  if (decimalLineCorrections) warnings.push(`Decimal corregido en ${decimalLineCorrections} línea(s); verifica.`);
   if (total > 0 && Math.abs(total - linesTotal) > Math.max(0.05, total * 0.01)) {
-    warnings.push(`La suma de productos (${linesTotal.toFixed(2)}) no coincide con el total de factura (${total.toFixed(2)}).`);
+    warnings.push(`Suma ${linesTotal.toFixed(2)} ≠ total ${total.toFixed(2)}; verifica.`);
   }
-  if (lines.some((line) => line.confidence < 0.75)) warnings.push('Hay productos leídos con poca seguridad; revísalos en amarillo.');
+  if (lines.some((line) => line.confidence < 0.75)) warnings.push('Productos con lectura dudosa en amarillo.');
 
   let supplier = text(data.supplier ?? data.proveedor);
   if (['YORDI SUAREZ', 'YORI SUAREZ'].includes(normalizeInvoiceName(supplier))) {
-    supplier = '';
-    warnings.push('El nombre leído es el cliente, no el proveedor; proveedor quedó sin identificar.');
+    supplier = ''; // cliente, no proveedor: sin aviso alarmante
   }
 
   return {
