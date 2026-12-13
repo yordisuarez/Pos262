@@ -71,6 +71,7 @@ function buildOpenRouterInvoiceRequest(model: string, mimeType: string, data: st
           type: 'text',
           text: [
             'Lee esta nota de entrega/factura de compra venezolana y extrae SOLO lo visible. No inventes productos, cantidades ni precios. Avisos siempre en español.',
+            'La factura puede venir rayada: extrae SOLO texto y números IMPRESOS. Ignora por completo tachaduras, cruces, círculos, subrayados, flechas, números escritos a mano y cualquier marca manuscrita; nunca uses un número manuscrito como cantidad, precio ni total, y no excluyas una línea por estar marcada a mano.',
             'Columnas exactas en orden: Descripcion, %Imp, Cant, Ref., Ref., Precio Unitario Bs, Precio Total Bs. La PRIMERA columna Ref. es costo USD por empaque y la SEGUNDA columna Ref. es subtotal USD de la línea; no las confundas ni uses los precios Bs.',
             'IMPORTANTE: extrae SOLO las dos columnas Ref. en dólares. Ignora Precio Unitario/Total y totales Bs. currency=USD y total=Totale Ref. final al pie de la última página; VAN es parcial, no total. Decimal con coma: 17,30=17.30 y 269,20=269.20, sin correr el decimal. Solo si NO hay Ref./dólares usa Bs con currency VES.',
             'Nombre/R.I.F./Teléfono es el cliente, NO proveedor: supplier vacío si el emisor no se ve claro, sin avisar por eso. invoiceNumber=número de nota/factura; date=fecha DD/MM/YYYY convertida a YYYY-MM-DD. Si una foto trae dos páginas, extrae TODAS las líneas de ambas y no dupliques encabezado ni productos.',

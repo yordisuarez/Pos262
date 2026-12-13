@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckCircle2, Layers, Plus, Sparkles, Trash2, Truck, X } from 'lucide-react';
+import { Camera, CheckCircle2, ImagePlus, Layers, Plus, RefreshCcw, Sparkles, Trash2, Truck, X } from 'lucide-react';
 import type { Branch, Product, StockTransfer } from '../types/pos';
 import { db } from '../db/posDb';
 import { buildSyncQueueItem } from '../services/syncQueue';
@@ -58,7 +58,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [lotNumber, setLotNumber] = useState(() => makeLotNumber());
   const [branchId, setBranchId] = useState(activeBranchId);
-  const [transportTotal, setTransportTotal] = useState('');
+  const [transportTotal, setTransportTotal] = useState('45.00');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [invoices, setInvoices] = useState<InvoiceHeader[]>([]);
   const [processingPhotos, setProcessingPhotos] = useState(false);
@@ -67,11 +67,18 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
   const [confirming, setConfirming] = useState(false);
   const guardRef = useRef(createConfirmGuard());
   const aliasesRef = useRef(loadAliases());
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [captured, setCaptured] = useState<{ url: string; file: File } | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fallbackCameraRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => { if (isBranchLocked) setBranchId(activeBranchId); }, [activeBranchId, isBranchLocked]);
   const photosRef = useRef<Photo[]>([]);
   useEffect(() => { photosRef.current = photos; }, [photos]);
   useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+  useEffect(() => () => { streamRef.current?.getTracks().forEach((t) => t.stop()); }, []);
 
   const matches = useMemo(() => new Map(lines.map((line) => [
     line.id,
@@ -86,7 +93,14 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
     num(transportTotal),
   ), [lines, transportTotal]);
 
-  const merchandiseUsd = round2(lines.reduce((sum, l) => sum + num(l.quantity) * num(l.unitCostUsd), 0));
+  const lineSubtotalUsd = (l: LotLine) => num(l.packageCostUsd) > 0
+    ? round2(num(l.packageQuantity) * num(l.packageCostUsd))
+    : round2(num(l.quantity) * num(l.unitCostUsd));
+  const merchandiseUsd = round2(lines.filter((l) => l.name.trim()).reduce((sum, l) => sum + lineSubtotalUsd(l), 0));
+  const invoicesTotalUsd = round2(invoices.reduce((sum, invoice) => sum + (
+    invoice.currency === 'VES' && exchangeRate > 0 ? invoice.total / exchangeRate : invoice.total
+  ), 0));
+  const merchandiseDifferenceUsd = round2(merchandiseUsd - invoicesTotalUsd);
 
   const updateLine = (id: string, patch: Partial<LotLine>) =>
     setLines((prev) => prev.map((line) => line.id === id ? { ...line, ...patch } : line));
@@ -111,19 +125,24 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
     updateLine(line.id, next);
   };
 
-  const addPhotos = (files: FileList | null) => {
-    if (!files) return;
-    const accepted = Array.from(files).filter((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)).slice(0, 8);
-    if (accepted.length !== files.length) setFeedback({ type: 'err', text: 'Solo JPG, PNG o WEBP, máximo 8 fotos por lote.' });
+  const addPhotos = (files: FileList | File[] | null): Photo[] => {
+    if (!files) return [];
+    const list = Array.from(files as ArrayLike<File>);
+    const room = Math.max(0, 8 - photosRef.current.length);
+    const accepted = list.filter((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)).slice(0, room);
+    if (accepted.length !== list.length) setFeedback({ type: 'err', text: 'Solo JPG, PNG o WEBP, máximo 8 fotos por lote.' });
     const next = accepted.map((file) => ({
       id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
       name: file.name, url: URL.createObjectURL(file), file, status: 'pending' as const,
     }));
-    setPhotos((prev) => [...prev, ...next].slice(0, 8));
+    if (next.length) setPhotos((prev) => [...prev, ...next].slice(0, 8));
+    return next;
   };
 
-  const processPhotos = async () => {
-    const pending = photos.filter((photo) => photo.status === 'pending' || photo.status === 'error');
+  const processPhotos = async (explicit?: Photo[]) => {
+    const pending = explicit?.length
+      ? explicit
+      : photos.filter((photo) => photo.status === 'pending' || photo.status === 'error');
     if (!pending.length || processingPhotos) return;
     setProcessingPhotos(true);
     setFeedback(null);
@@ -171,6 +190,82 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
       ? { type: 'ok', text: `IA agregó ${added} productos a la tabla. Revisa, agrupa repetidos y confirma. La foto no se guardó.` }
       : { type: 'err', text: 'No se agregó ningún producto. Revisa el aviso de cada foto o carga manual.' });
   };
+
+  // Cámara dentro de la app: la foto vive solo en memoria (File + object URL),
+  // nunca se guarda en IndexedDB, localStorage, Supabase ni logs.
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  };
+
+  const closeCamera = () => {
+    stopCamera();
+    if (captured) URL.revokeObjectURL(captured.url);
+    setCaptured(null);
+    setCameraOpen(false);
+    setCameraError('');
+  };
+
+  const openCamera = async () => {
+    setCameraError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      fallbackCameraRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCaptured(null);
+      setCameraOpen(true);
+    } catch {
+      // Permiso denegado o sin cámara: cámara nativa del teléfono.
+      fallbackCameraRef.current?.click();
+    }
+  };
+
+  useEffect(() => {
+    if (!cameraOpen || captured || !videoRef.current || !streamRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+    void videoRef.current.play().catch(() => undefined);
+  }, [cameraOpen, captured]);
+
+  const capturePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) { setCameraError('La cámara aún no está lista. Espera un segundo.'); return; }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { setCameraError('No se pudo capturar. Intenta otra vez.'); return; }
+    ctx.drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      if (!blob) { setCameraError('No se pudo capturar. Intenta otra vez.'); return; }
+      const file = new File([blob], `factura-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      setCaptured({ url: URL.createObjectURL(file), file });
+    }, 'image/jpeg', 0.92);
+  };
+
+  const retakePhoto = () => {
+    if (captured) URL.revokeObjectURL(captured.url);
+    setCaptured(null);
+    setCameraError('');
+  };
+
+  const useCapturedPhoto = (mode: 'use' | 'another' | 'process') => {
+    if (!captured) return;
+    const added = addPhotos([captured.file]);
+    URL.revokeObjectURL(captured.url);
+    setCaptured(null);
+    if (mode === 'another') return; // sigue la cámara para la siguiente página
+    stopCamera();
+    setCameraOpen(false);
+    if (mode === 'process' && added.length) void processPhotos(added);
+  };
+
 
   const groupRepeated = () => {
     const numeric = lines.map((line) => {
@@ -301,7 +396,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
         localStorage.setItem(CONFIRMED_INVOICES_KEY, JSON.stringify([...new Set([...previous, ...keys])].slice(-500)));
       } catch { /* registro local opcional, sin foto */ }
       photos.forEach((p) => URL.revokeObjectURL(p.url));
-      setPhotos([]); setInvoices([]); setLines([newLine()]); setTransportTotal(''); setLotNumber(makeLotNumber());
+      setPhotos([]); setInvoices([]); setLines([newLine()]); setTransportTotal('45.00'); setLotNumber(makeLotNumber());
     } catch (err: any) {
       setFeedback({ type: 'err', text: err?.message || 'No se pudo confirmar el lote.' });
     } finally {
@@ -331,18 +426,27 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
               {branches.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
-          <label><span className={labelClass}>Transporte total $</span><input type="number" min="0" step="0.01" value={transportTotal} onChange={(e) => setTransportTotal(e.target.value)} placeholder="45.00" className={inputClass} /></label>
+          <label><span className={labelClass}>Transporte total $</span><input type="number" min="0" step="0.01" value={transportTotal} onChange={(e) => setTransportTotal(e.target.value)} placeholder="Ej. 45.00" className={inputClass} /></label>
           <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">
-            Mercancía {money(merchandiseUsd)}<br />Transporte asignado {money(transport.assignedUsd)} · Falta {money(transport.remainingUsd)}
+            Mercancía {money(merchandiseUsd)}
+            {invoices.length > 0 && <><br />Total factura {money(invoicesTotalUsd)} · Diferencia <span className={Math.abs(merchandiseDifferenceUsd) > 0.05 ? 'text-amber-700' : 'text-[#3F6212]'}>{money(merchandiseDifferenceUsd)}</span></>}
+            <br />Transporte asignado {money(transport.assignedUsd)} · Falta {money(transport.remainingUsd)}
           </div>
         </div>
 
         <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
-          <label className="flex cursor-pointer items-center gap-2 text-sm font-extrabold text-slate-800">
-            <Camera className="h-5 w-5 text-[#76B900]" /> Fotos de facturas
-            <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(e.target.files)} />
-          </label>
-          <p className="mt-1 text-xs font-semibold text-slate-500">La foto se envía temporalmente a OpenRouter para extraer datos y se descarta: nunca se guarda en la base de datos ni en Supabase. Revisa la tabla antes de confirmar.</p>
+          <p className="flex items-center gap-2 text-sm font-extrabold text-slate-800"><Camera className="h-5 w-5 text-[#76B900]" /> Fotos de facturas</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => void openCamera()} className="inline-flex items-center gap-2 rounded-xl bg-[#76B900] px-4 py-2.5 text-sm font-extrabold text-slate-950">
+              <Camera className="h-5 w-5" /> Tomar foto factura
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-extrabold text-slate-800">
+              <ImagePlus className="h-5 w-5 text-[#76B900]" /> Cargar archivo
+              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+            </label>
+            <input ref={fallbackCameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+          </div>
+          <p className="mt-2 text-xs font-semibold text-slate-500">La foto se envía temporalmente a OpenRouter para extraer datos y se descarta: nunca se guarda en la base de datos ni en Supabase. Solo se leen números impresos; tachaduras y marcas manuscritas se ignoran. Revisa la tabla antes de confirmar.</p>
           {photos.length > 0 && (
             <button type="button" disabled={processingPhotos || !photos.some((p) => p.status === 'pending' || p.status === 'error')} onClick={() => void processPhotos()} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-[#76B900] px-4 py-2.5 text-sm font-extrabold text-slate-950 disabled:opacity-50">
               <Sparkles className="h-5 w-5" /> {processingPhotos ? 'Procesando foto…' : 'Procesar foto(s) con IA'}
@@ -350,7 +454,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
           )}
           {invoices.map((invoice) => (
             <div key={invoice.photoId} className={`mt-3 rounded-lg border px-3 py-2 text-xs font-bold ${invoice.duplicate || invoice.warnings.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-[#76B900]/40 bg-[#F7FEE7] text-[#3F6212]'}`}>
-              <b>{invoice.supplier || 'Factura leída'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · Total Ref. {invoice.currency} {invoice.total.toFixed(2)}
+              <b>{invoice.supplier || 'Factura leída'}</b>{invoice.invoiceNumber ? ` · Factura ${invoice.invoiceNumber}` : ''}{invoice.date ? ` · ${invoice.date}` : ''} · {invoice.totalIsCalculated ? 'Total calculado' : 'Total Ref.'} {invoice.currency} {invoice.total.toFixed(2)}
               {invoice.duplicate && <p className="mt-1">⚠ Esta factura ya estaba en este lote o confirmada antes en este dispositivo. Verifica que no dupliques stock.</p>}
               {invoice.warnings.map((warning) => <p key={warning} className="mt-1">⚠ {warning}</p>)}
             </div>
@@ -402,7 +506,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600">
-                  <span><Truck className="mr-1 inline h-4 w-4 text-[#76B900]" />Subtotal Ref. <b>{money(quantity * num(line.unitCostUsd))}</b> · Transporte {money(transportUsd)} · Costo real unidad <b className="text-[#3F6212]">{money(realUnit)}</b></span>
+                  <span><Truck className="mr-1 inline h-4 w-4 text-[#76B900]" />Subtotal Ref. <b>{money(lineSubtotalUsd(line))}</b> · Transporte {money(transportUsd)} · Costo real unidad <b className="text-[#3F6212]">{money(realUnit)}</b></span>
                   <button type="button" onClick={() => setLines((prev) => prev.length > 1 ? prev.filter((l) => l.id !== line.id) : prev)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-extrabold text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /> Quitar</button>
                 </div>
 
@@ -431,6 +535,38 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
           <CheckCircle2 className="h-5 w-5" /> {confirming ? 'Confirmando…' : 'Confirmar lote y cargar'}
         </button>
       </section>
+      {cameraOpen && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-black" role="dialog" aria-label="Cámara para factura">
+          <div className="relative flex-1 overflow-hidden">
+            {captured ? (
+              <img src={captured.url} alt="Factura capturada" className="h-full w-full object-contain" />
+            ) : (
+              <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
+            )}
+            <div className="pointer-events-none absolute inset-x-4 inset-y-10 rounded-xl border-2 border-dashed border-[#76B900] sm:inset-x-10">
+              <span className="absolute -top-3 left-3 bg-black/70 px-2 text-xs font-extrabold text-white">Encaja la factura dentro del recuadro</span>
+            </div>
+            <button type="button" aria-label="Cerrar cámara" onClick={closeCamera} className="absolute right-3 top-3 rounded-full bg-black/70 p-2 text-white"><X className="h-6 w-6" /></button>
+            {cameraError && <p className="absolute inset-x-4 bottom-3 rounded-lg bg-red-600 px-3 py-2 text-center text-sm font-extrabold text-white">{cameraError}</p>}
+          </div>
+          <div className="space-y-2 bg-black p-4 pb-6">
+            {captured ? (
+              <>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button type="button" onClick={retakePhoto} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-extrabold text-slate-900"><RefreshCcw className="h-5 w-5" /> Repetir</button>
+                  <button type="button" onClick={() => useCapturedPhoto('another')} className="rounded-xl border border-white px-4 py-3 text-sm font-extrabold text-white">Usar y capturar otra página</button>
+                  <button type="button" onClick={() => useCapturedPhoto('use')} className="rounded-xl bg-white px-4 py-3 text-sm font-extrabold text-slate-900">Usar foto</button>
+                </div>
+                <button type="button" onClick={() => useCapturedPhoto('process')} className="mx-auto flex items-center gap-2 rounded-xl bg-[#76B900] px-5 py-3 text-sm font-extrabold text-slate-950"><Sparkles className="h-5 w-5" /> Usar y procesar con IA</button>
+              </>
+            ) : (
+              <button type="button" aria-label="Capturar foto" onClick={capturePhoto} className="mx-auto block h-16 w-16 rounded-full border-4 border-white bg-[#76B900] active:scale-95" />
+            )}
+            <p className="text-center text-xs font-bold text-white/80">Solo números impresos · marcas manuscritas se ignoran · foto no se guarda</p>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };

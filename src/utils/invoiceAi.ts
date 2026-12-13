@@ -25,6 +25,8 @@ export interface InvoiceAiResult {
   invoiceNumber: string;
   currency: 'USD' | 'VES' | 'UNKNOWN';
   total: number;
+  /** True si el total no se leyó (0/ausente) y se calculó sumando líneas. */
+  totalIsCalculated?: boolean;
   lines: InvoiceAiLine[];
   confidence: number;
   warnings: string[];
@@ -163,6 +165,12 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
   )));
   const linesTotal = round2(lines.reduce((sum, line) => sum + line.lineTotal, 0));
   let decimalTotalCorrection = false;
+  let totalIsCalculated = false;
+  if (total <= 0 && linesTotal > 0) {
+    // Total no leído en la foto: nunca mostrar 0.00, usar suma de productos.
+    total = linesTotal;
+    totalIsCalculated = true;
+  }
   if (nearTenTimes(total, linesTotal) && Math.abs(total * 10 - linesTotal) < Math.abs(total - linesTotal)) {
     total = round2(total * 10);
     decimalTotalCorrection = true;
@@ -174,6 +182,7 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
   if (currency === 'UNKNOWN') warnings.push('Moneda no detectada; se asumió USD.');
   if (currency === 'VES') warnings.push('Solo Bs; se convierte con la tasa actual.');
   if (packageMismatch) warnings.push('Unidades recalculadas: Cant. × und./empaque.');
+  if (totalIsCalculated) warnings.push(`Total no leído; se usa suma de productos ${total.toFixed(2)}.`);
   if (decimalTotalCorrection) warnings.push(`Total Ref. corregido a ${total.toFixed(2)} por decimal; verifica.`);
   if (decimalLineCorrections) warnings.push(`Decimal corregido en ${decimalLineCorrections} línea(s); verifica.`);
   if (total > 0 && Math.abs(total - linesTotal) > Math.max(0.05, total * 0.01)) {
@@ -190,7 +199,7 @@ export function parseInvoiceAiPayload(raw: unknown): InvoiceAiResult {
     supplier,
     date: parseDate(data.date ?? data.fecha),
     invoiceNumber: text(data.invoiceNumber ?? data.invoice_number ?? data.numeroFactura ?? data.numeroNota, 60),
-    currency, total, lines,
+    currency, total, totalIsCalculated, lines,
     confidence: clamp01(data.confidence ?? data.confianza ?? 0.7),
     warnings: [...new Set(warnings)],
   };

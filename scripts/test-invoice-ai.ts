@@ -170,3 +170,26 @@ for (const [status, code, text] of [[401, 'OPENROUTER_AUTH', 'OPENROUTER_API_KEY
   assert.ok(!described.error.includes('test'), 'error no expone clave');
 }
 console.log('invoice-ai: errores seguros 401/404/429 OK');
+
+// Total 0/ausente: se usa suma de productos, nunca 0.00 (evidencia 30874: suma 252.31).
+const zeroTotal = parseInvoiceAiPayload({
+  invoiceNumber: '30874', date: '12/12/2026', currency: 'USD', total: 0,
+  lines: [
+    { name: 'ARROZ (Empaque x24 Unid.)', packageQuantity: 1, unitsPerPackage: 24, packageCost: 252.31, lineTotal: 252.31, confidence: 0.9 },
+  ],
+});
+assert.equal(zeroTotal.total, 252.31, 'total 0 -> suma de productos');
+assert.equal(zeroTotal.totalIsCalculated, true);
+assert.ok(zeroTotal.warnings.some((w) => w.includes('Total no leído; se usa suma de productos 252.31')), 'aviso total calculado');
+const absentTotal = parseInvoiceAiPayload({ invoiceNumber: '1', currency: 'USD', lines: [{ name: 'X', packageQuantity: 2, unitsPerPackage: 1, packageCost: 5, lineTotal: 10 }] });
+assert.equal(absentTotal.total, 10, 'total ausente -> suma');
+assert.ok(api.includes('SOLO texto y números IMPRESOS') && api.includes('marcas manuscritas') || api.includes('marca manuscrita'), 'prompt ignora marcas manuscritas');
+assert.ok(api.includes('nunca uses un número manuscrito'), 'prompt no usa números a mano');
+assert.ok(lotUi.includes('Tomar foto factura') && lotUi.includes('Cargar archivo'), 'cámara y cargar archivo coexisten');
+assert.ok(lotUi.includes('getUserMedia') && lotUi.includes("facingMode: { ideal: 'environment' }"), 'cámara trasera en app');
+assert.ok(lotUi.includes('capture="environment"'), 'fallback cámara nativa');
+assert.ok(lotUi.includes('Encaja la factura dentro del recuadro'), 'recuadro guía');
+assert.ok(lotUi.includes('Repetir') && lotUi.includes('capturar otra página') && lotUi.includes('Usar y procesar con IA'), 'repetir/otra página/procesar');
+assert.ok(lotUi.includes('marcas manuscritas se ignoran'), 'UI avisa solo impresos');
+assert.ok(lotUi.includes('Total calculado') && lotUi.includes('Diferencia'), 'total calculado y diferencia visibles');
+console.log('invoice-ai: total calculado, cámara/fallback y marcas manuscritas OK');

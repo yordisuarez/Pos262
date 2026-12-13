@@ -1,9 +1,9 @@
 {
-  "version": "v1.0.16",
-  "updatedAt": "2026-12-13T02:29:00Z",
+  "version": "v1.0.17",
+  "updatedAt": "2026-12-13T02:45:00Z",
   "changes": [
-    "Factura: primera Ref. costo por empaque y segunda Ref. subtotal de línea, ignorando bolívares",
-    "Corrección segura de decimal corrido en total y líneas, con aviso corto",
-    "Dos páginas en una foto, fecha DD/MM/YYYY y avisos breves sin alarmar por proveedor"
+    "Cámara en la app para tomar foto de factura con recuadro guía, repetir, otra página y procesar con IA; cargar archivo sigue disponible",
+    "Solo números impresos: tachaduras y marcas manuscritas se ignoran",
+    "Total factura no leído se calcula desde productos y diferencia mercancía vs total visible; transporte se reparte al cargar líneas"
   ]
 }
