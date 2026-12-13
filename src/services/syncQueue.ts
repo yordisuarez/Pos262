@@ -12,6 +12,7 @@ import {
   shouldApplyCloudRecord,
 } from './syncMerge';
 import { shouldApplyLedgerFromCloud } from './customerPayments';
+import { findDuplicateSkuGroups, isKnownDemoProduct } from '../utils/productDuplicates';
 import type {
   Branch,
   BusinessSettings,
@@ -60,6 +61,12 @@ export interface SyncProcessResult {
   syncedAt: string | null;
   reason?: 'offline' | 'unauthenticated' | 'empty' | 'error' | 'update-required';
   errorMessage?: string;
+  diagnostics?: {
+    cloudRows: number;
+    discardedStaleCount: number;
+    duplicateSkuGroups: number;
+    demoCleanedCount: number;
+  };
   breakdown: {
     sales: number;
     shifts: number;
@@ -452,6 +459,15 @@ async function mergePulledRecordsIntoIndexedDB(
 
         if (!isRecordObject(row.payload)) continue;
 
+        // La semilla demo conocida con stock 0 no vuelve a bajar; en
+        // executeSyncQueue se convierte en tombstone permanente.
+        if (
+          row.entity_type === 'product' &&
+          isKnownDemoProduct(row.payload as unknown as Product)
+        ) {
+          continue;
+        }
+
         // Never resurrect legacy "Consumidor Final" placeholder customer from cloud
         if (
           row.entity_type === 'customer' &&
@@ -490,6 +506,8 @@ async function mergePulledRecordsIntoIndexedDB(
             cloudUpdatedAt,
             localUpdatedAt: getRecordTimestamp(local),
             localSyncStatus: local.syncStatus,
+            contentDiffers:
+              stableStringify(local) !== stableStringify(incoming),
           });
         };
 
@@ -651,13 +669,22 @@ async function checkVersionGate(): Promise<VersionGate> {
 }
 
 async function fetchCloudRows(userId: string): Promise<CloudSyncRecordRow[]> {
-  const { data, error } = await supabase
-    .from('sync_records')
-    .select('user_id, entity_type, record_id, payload, deleted, updated_at')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: true });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as CloudSyncRecordRow[];
+  const pageSize = 1000;
+  const rows: CloudSyncRecordRow[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('sync_records')
+      .select('user_id, entity_type, record_id, payload, deleted, updated_at')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: true })
+      .order('record_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as CloudSyncRecordRow[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
 }
 
 function stableStringify(value: unknown): string {
@@ -755,6 +782,45 @@ async function executeSyncQueue(options?: {
       pulledCount += await mergePulledRecordsIntoIndexedDB(cloudRows, now, userId, fullWipeAt);
     }
 
+    // Limpieza segura de la semilla demo conocida (SKU + nombre exactos y
+    // stock 0): se borra local y se sube tombstone permanente por cada ID,
+    // incluidos duplicados con distinto ID. Un producto real con stock u
+    // otro nombre/SKU no entra en esta limpieza.
+    const demoCloudIds = cloudRows
+      .filter(
+        (row) =>
+          row.entity_type === 'product' &&
+          !row.deleted &&
+          isRecordObject(row.payload) &&
+          isKnownDemoProduct(row.payload as unknown as Product)
+      )
+      .map((row) => row.record_id);
+    const demoLocalProducts = (await db.products.toArray()).filter(isKnownDemoProduct);
+    const demoIds = [...new Set([...demoCloudIds, ...demoLocalProducts.map((product) => product.id)])];
+    if (demoLocalProducts.length > 0) {
+      await db.transaction('rw', [db.products, db.syncQueue], async () => {
+        for (const product of demoLocalProducts) {
+          await db.products.delete(product.id);
+          const existingDelete = await db.syncQueue
+            .where('entityId')
+            .equals(product.id)
+            .filter((item) => item.operation === 'delete' && item.syncStatus === 'pending')
+            .first();
+          if (!existingDelete) {
+            await db.syncQueue.put(
+              buildSyncQueueItem({
+                entityType: 'product',
+                entityId: product.id,
+                operation: 'delete',
+                summary: `Eliminar producto demo: ${product.sku} — ${product.name}`,
+                timestamp: now,
+              })
+            );
+          }
+        }
+      });
+    }
+
     // 2. Releer pendientes DESPUÉS del merge: los pendientes viejos que la
     // nube ya superó quedaron reemplazados por la copia nueva y ya no
     // figuran como pendientes, así que no se vuelven a subir.
@@ -786,7 +852,8 @@ async function executeSyncQueue(options?: {
       getLocalBusinessSettings(),
     ]);
 
-    const candidateRows: CloudSyncRecordRow[] = [];
+    type CandidateRow = CloudSyncRecordRow & { localSyncStatus?: string };
+    const candidateRows: CandidateRow[] = [];
     const appendPending = <
       T extends { id: string; updatedAt?: string; createdAt?: string; openedAt?: string },
     >(
@@ -804,6 +871,7 @@ async function executeSyncQueue(options?: {
           >,
           deleted: false,
           updated_at: item.updatedAt || item.createdAt || item.openedAt || now,
+          localSyncStatus: 'pending',
         });
       });
     };
@@ -840,39 +908,55 @@ async function executeSyncQueue(options?: {
           payload: { id: item.entityId, deleted: true },
           deleted: true,
           updated_at: item.timestamp || now,
+          localSyncStatus: 'pending',
         });
       });
 
-    // Anti-entropía: registros locales ya marcados sincronizados pero más
+    for (const demoId of demoIds) {
+      candidateRows.push({
+        user_id: userId,
+        entity_type: 'product',
+        record_id: demoId,
+        payload: { id: demoId, deleted: true },
+        deleted: true,
+        updated_at: now,
+        localSyncStatus: 'pending',
+      });
+    }
+
+    // Anti-entropía segura: una copia ya sincronizada nunca se re-sube por
+    // faltar en la nube ni por tener fecha mayor. Eso resucitaba demo y
+    // precios viejos desde otro dispositivo, sobre todo en sync manual.
+    // Solo se siembra todo si la nube está vacía; el trabajo real pendiente
+    // ya entró arriba como candidato. Excepción append-only: abonos.
     // nuevos que la nube y con contenido distinto se re-suben, para reparar
     // una nube que quedó vieja. En la primera sincronización (nube vacía)
     // se siembra todo lo local, como antes.
     const allLocalRows = deduplicateSyncRows(await buildAllLocalSyncRows(userId, now));
     for (const row of allLocalRows) {
       const cloud = cloudByRecordId.get(row.record_id);
-      // Append-only: un abono que ya está en la nube nunca se re-sube
-      // encima del original, aunque el contenido difiera.
-      if (row.entity_type === 'customerPayment' && cloud && !cloud.deleted) {
-        continue;
-      }
-      if (!cloud) {
-        if (cloudRows.length === 0 || options?.reconcileMissingLocal) {
-          candidateRows.push(row);
+      if (row.entity_type === 'customerPayment') {
+        if (!cloud || cloud.deleted) {
+          candidateRows.push({ ...row, localSyncStatus: 'synced' });
         }
         continue;
       }
-      if (
-        row.updated_at > cloud.updated_at &&
-        !cloud.deleted &&
-        stableStringify(row.payload) !== stableStringify(cloud.payload)
-      ) {
-        candidateRows.push(row);
+      if (cloudRows.length === 0) {
+        candidateRows.push({ ...row, localSyncStatus: 'synced' });
       }
     }
 
     // Solo se sube lo nuevo o lo más nuevo que la nube. Lo demás se descarta
     // como copia vieja: gana la nube y no se pisa nada.
-    const deduplicatedCandidates = deduplicateSyncRows(candidateRows);
+    const candidateStatusById = new Map<string, string | undefined>();
+    for (const row of candidateRows) {
+      const previous = candidateStatusById.get(row.record_id);
+      if (previous !== 'pending') candidateStatusById.set(row.record_id, row.localSyncStatus);
+    }
+    const deduplicatedCandidates = deduplicateSyncRows(candidateRows).map((row) => ({
+      ...row,
+      localSyncStatus: candidateStatusById.get(row.record_id),
+    }));
     const rowsToPush = deduplicatedCandidates.filter((row) => {
       const cloud = cloudByRecordId.get(row.record_id);
       if (row.entity_type === 'customerPayment') {
@@ -880,7 +964,7 @@ async function executeSyncQueue(options?: {
         // si en la nube quedó un tombstone: el abono no se borra.
         return !cloud || Boolean(cloud.deleted);
       }
-      const decision = decidePush(row.updated_at, cloud);
+      const decision = decidePush(row.updated_at, cloud, row.localSyncStatus);
       return decision === 'push-new' || decision === 'push-newer';
     });
     const discardedStaleRows = deduplicatedCandidates.filter(
@@ -889,7 +973,10 @@ async function executeSyncQueue(options?: {
 
     let confirmedRowsPushed = 0;
     if (rowsToPush.length > 0) {
-      confirmedRowsPushed = await upsertSyncRecordsInBatches(rowsToPush, userId);
+      confirmedRowsPushed = await upsertSyncRecordsInBatches(
+        rowsToPush.map(({ localSyncStatus: _localSyncStatus, ...row }) => row),
+        userId
+      );
     }
 
     // 3. Configuración del negocio con la misma regla: solo sube si es más
@@ -1008,6 +1095,12 @@ async function executeSyncQueue(options?: {
       syncedCount: totalSynced,
       syncedAt: now,
       reason: totalSynced === 0 ? 'empty' : undefined,
+      diagnostics: {
+        cloudRows: cloudRows.length,
+        discardedStaleCount: discardedStaleRows.length,
+        duplicateSkuGroups: findDuplicateSkuGroups(await db.products.toArray()).length,
+        demoCleanedCount: demoIds.length,
+      },
       breakdown: {
         sales: pendingSales.length,
         shifts: pendingShifts.length,

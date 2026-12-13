@@ -497,6 +497,7 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [lastSyncDiagnostics, setLastSyncDiagnostics] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('pos');
   const [navMenuOpen, setNavMenuOpen] = useState<boolean>(false);
   const [navMenuPos, setNavMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -853,6 +854,11 @@ export default function App() {
 
         if (result.ok) {
           setLastSyncError(null);
+          if (result.diagnostics) {
+            setLastSyncDiagnostics(
+              `${result.pushedCount} subidos · ${result.pulledCount} bajados · ${result.diagnostics.cloudRows} en nube · ${result.diagnostics.discardedStaleCount} copias viejas descartadas · ${result.diagnostics.duplicateSkuGroups} SKU duplicados · ${result.diagnostics.demoCleanedCount} demo limpiados`
+            );
+          }
           await reloadAllData();
           if (result.syncedAt) {
             setLastSyncedAt(result.syncedAt);
@@ -860,7 +866,7 @@ export default function App() {
 
           if (result.pushedCount > 0 || result.pulledCount > 0) {
             showTemporarySyncNotice(
-              `Nube sincronizada (${result.pushedCount} subidos · ${result.pulledCount} actualizados).`
+              `Nube sincronizada (${result.pushedCount} subidos · ${result.pulledCount} bajados${result.diagnostics ? ` · ${result.diagnostics.discardedStaleCount} viejos descartados · ${result.diagnostics.duplicateSkuGroups} SKU duplicados · ${result.diagnostics.demoCleanedCount} demo limpiados` : ''}).`
             );
           } else if (mode === 'manual') {
             showTemporarySyncNotice('Todo está sincronizado con Supabase.');
@@ -2783,7 +2789,6 @@ export default function App() {
     const cleanSku = params.sku.trim().toUpperCase().slice(0, 60);
     if (
       !cleanName ||
-      !cleanSku ||
       !Number.isFinite(params.costUsd) ||
       params.costUsd < 0 ||
       !Number.isFinite(params.priceUsd) ||
@@ -2822,7 +2827,7 @@ export default function App() {
       entityType: 'product',
       entityId: newProduct.id,
       operation: 'create',
-      summary: `Nuevo producto: ${newProduct.sku} — ${newProduct.name}`,
+      summary: `Nuevo producto: ${newProduct.sku || 'sin SKU'} — ${newProduct.name}`,
       timestamp: now,
     });
 
@@ -2844,7 +2849,6 @@ export default function App() {
     const cleanSku = updatedProduct.sku.trim().toUpperCase().slice(0, 60);
     if (
       !cleanName ||
-      !cleanSku ||
       !Number.isFinite(updatedProduct.costUsd) ||
       updatedProduct.costUsd < 0 ||
       !Number.isFinite(updatedProduct.priceUsd) ||
@@ -2882,7 +2886,7 @@ export default function App() {
       entityType: 'product',
       entityId: safeProduct.id,
       operation: 'update',
-      summary: `Editar stock/producto: ${safeProduct.sku} — ${safeProduct.name}`,
+      summary: `Editar stock/producto: ${safeProduct.sku || 'sin SKU'} — ${safeProduct.name}`,
       timestamp: now,
     });
 
@@ -5505,7 +5509,7 @@ export default function App() {
                 return null;
               }
               if (result.pushedCount > 0 || result.pulledCount > 0) {
-                return `Sincronizado: ${result.pushedCount} subidos · ${result.pulledCount} descargados.`;
+                return `Sincronizado: ${result.pushedCount} subidos · ${result.pulledCount} descargados${result.diagnostics ? ` · ${result.diagnostics.cloudRows} en nube · ${result.diagnostics.discardedStaleCount} viejos descartados · ${result.diagnostics.duplicateSkuGroups} SKU duplicados · ${result.diagnostics.demoCleanedCount} demo limpiados` : ''}.`;
               }
               return 'Todo está sincronizado con Supabase.';
             }}
@@ -6128,6 +6132,8 @@ export default function App() {
                         timeStyle: 'short',
                       })}`
                     : ''}
+                  {lastSyncDiagnostics ? ` · ${lastSyncDiagnostics}` : ''}
+                  {lastSyncError ? ` · Error: ${lastSyncError}` : ''}
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
