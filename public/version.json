@@ -1,9 +1,8 @@
 {
-  "version": "v1.0.11",
-  "updatedAt": "2026-12-13T00:32:58Z",
+  "version": "v1.0.12",
+  "updatedAt": "2026-12-13T00:45:00Z",
   "changes": [
-    "Etiqueta de versión corregida: v1.11",
-    "Foto de factura con OpenRouter y error claro para diagnosticar Vercel",
-    "Foto temporal sin guardarla y tabla editable antes de confirmar"
+    "Lector de facturas corregido: endpoint autocontenido sin imports que fallaban en Vercel (HTTP 500)",
+    "Foto temporal a OpenRouter sin guardarla y tabla editable antes de confirmar"
   ]
 }

@@ -48,7 +48,11 @@ export async function processInvoicePhoto(file: File): Promise<InvoiceAiResult> 
     if (!response.ok) {
       throw new Error(payload?.error || `No se pudo procesar la foto (HTTP ${response.status}). Carga manual o intenta otra vez.`);
     }
-    return parseInvoiceAiPayload(payload?.result ?? payload);
+    try {
+      return parseInvoiceAiPayload(payload?.result ?? payload);
+    } catch {
+      throw new Error('OpenRouter respondió, pero no se pudieron leer productos de la foto. Toma otra más clara o carga manual.');
+    }
   } catch (error: any) {
     if (error?.name === 'AbortError') throw new Error('La IA tardó demasiado. Intenta otra vez o carga manual.');
     throw error;
