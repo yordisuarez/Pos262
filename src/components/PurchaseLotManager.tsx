@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, ImagePlus, Layers, Plus, RefreshCcw, Sparkles, Trash2, Truck, X } from 'lucide-react';
-import type { Branch, Product, StockTransfer } from '../types/pos';
+import type { AccountPayable, Branch, Product, StockTransfer } from '../types/pos';
 import { db } from '../db/posDb';
 import { buildSyncQueueItem } from '../services/syncQueue';
 import { generateSku } from '../utils/skuGenerator';
@@ -10,6 +10,7 @@ import {
   allocateTransport, createConfirmGuard, findLotProductMatch, groupLotLines,
   makeLotNumber, normalizeInvoiceName, round2, round4, weightedAverageCost,
 } from '../utils/purchaseLot';
+import { lotPayableId, shouldCreateLotPayable, supplierSuggestions } from '../utils/accounts';
 
 interface Props {
   products: Product[];
@@ -18,6 +19,7 @@ interface Props {
   isBranchLocked?: boolean;
   cashier: { id: string; name: string };
   exchangeRate: number;
+  supplierNames?: string[];
   onConfirmed: () => Promise<void>;
 }
 
@@ -54,11 +56,15 @@ const loadAliases = (): Record<string, string> => {
   try { return JSON.parse(localStorage.getItem(ALIAS_KEY) || '{}'); } catch { return {}; }
 };
 
-export const PurchaseLotManager: React.FC<Props> = ({ products, branches, activeBranchId, isBranchLocked, cashier, exchangeRate, onConfirmed }) => {
+export const PurchaseLotManager: React.FC<Props> = ({ products, branches, activeBranchId, isBranchLocked, cashier, exchangeRate, supplierNames = [], onConfirmed }) => {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [lotNumber, setLotNumber] = useState(() => makeLotNumber());
   const [branchId, setBranchId] = useState(activeBranchId);
   const [transportTotal, setTransportTotal] = useState('45.00');
+  const [supplierName, setSupplierName] = useState('');
+  const [isCredit, setIsCredit] = useState(false);
+  const [initialPayment, setInitialPayment] = useState('');
+  const [payableDueDate, setPayableDueDate] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [invoices, setInvoices] = useState<InvoiceHeader[]>([]);
   const [processingPhotos, setProcessingPhotos] = useState(false);
@@ -161,6 +167,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
         const { lines: aiLines, ...header } = result;
         setInvoices((prev) => [...prev, { ...header, photoId: photo.id, duplicate }]);
         if (result.date) setDate(result.date);
+        if (result.supplier) setSupplierName((current) => current || result.supplier);
         if (result.invoiceNumber) {
           const invoiceLot = `FACT-${result.invoiceNumber.trim().replace(/[^A-Za-z0-9-]+/g, '-')}`;
           setLotNumber((current) => current.startsWith('LOTE-') || current === invoiceLot ? invoiceLot : current);
@@ -301,6 +308,10 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
       const branch = branches.find((b) => b.id === branchId) || branches[0];
       if (!branch) throw new Error('Selecciona una sucursal.');
       if (transport.error) throw new Error(transport.error);
+      const lotTotalUsd = round2(merchandiseUsd + num(transportTotal));
+      const initialPaymentUsd = Math.max(0, num(initialPayment));
+      if (isCredit && !supplierName.trim()) throw new Error('Escribe el proveedor para crear la cuenta por pagar.');
+      if (initialPaymentUsd > lotTotalUsd) throw new Error('El abono inicial supera el total del lote.');
       const validLines = lines.filter((l) => l.name.trim());
       if (!validLines.length) throw new Error('Agrega al menos un producto.');
 
@@ -326,7 +337,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
       const plannedSkus = products.map((p) => p.sku);
       const aliases = { ...aliasesRef.current };
 
-      await db.transaction('rw', [db.products, db.stockTransfers, db.syncQueue], async () => {
+      await db.transaction('rw', [db.products, db.stockTransfers, db.accountsPayable, db.syncQueue], async () => {
         for (const item of prepared) {
           let product = item.product ? await db.products.get(item.product.id) : undefined;
           if (item.product && !product) throw new Error(`No se encontró ${item.line.name} en este dispositivo. Sincroniza e intenta otra vez.`);
@@ -384,6 +395,20 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
             summary: `Lote ${lotNumber}: +${item.quantity} ${product.sku}`, timestamp: now,
           }));
         }
+        if (shouldCreateLotPayable(isCredit, lotTotalUsd, initialPaymentUsd)) {
+          const payableId = lotPayableId(lotNumber);
+          const existingPayable = await db.accountsPayable.get(payableId);
+          if (!existingPayable) {
+            const payable: AccountPayable = {
+              id: payableId, supplierName: supplierName.trim(), reference: lotNumber, lotId: lotNumber,
+              issueDate: date, dueDate: payableDueDate || undefined, totalUsd: lotTotalUsd,
+              payments: initialPaymentUsd > 0 ? [{ id: `pay-${Date.now()}`, amountUsd: round2(initialPaymentUsd), createdAt: now, note: 'Abono inicial del lote' }] : [],
+              source: 'lot', createdAt: now, updatedAt: now, syncStatus: 'pending',
+            };
+            await db.accountsPayable.put(payable);
+            await db.syncQueue.put(buildSyncQueueItem({ entityType: 'accountPayable', entityId: payable.id, operation: 'create', summary: `Cuenta por pagar lote ${lotNumber}: ${payable.supplierName}`, timestamp: now }));
+          }
+        }
       });
 
       aliasesRef.current = aliases;
@@ -396,7 +421,7 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
         localStorage.setItem(CONFIRMED_INVOICES_KEY, JSON.stringify([...new Set([...previous, ...keys])].slice(-500)));
       } catch { /* registro local opcional, sin foto */ }
       photos.forEach((p) => URL.revokeObjectURL(p.url));
-      setPhotos([]); setInvoices([]); setLines([newLine()]); setTransportTotal('45.00'); setLotNumber(makeLotNumber());
+      setPhotos([]); setInvoices([]); setLines([newLine()]); setTransportTotal('45.00'); setLotNumber(makeLotNumber()); setIsCredit(false); setInitialPayment(''); setPayableDueDate('');
     } catch (err: any) {
       setFeedback({ type: 'err', text: err?.message || 'No se pudo confirmar el lote.' });
     } finally {
@@ -434,6 +459,14 @@ export const PurchaseLotManager: React.FC<Props> = ({ products, branches, active
           </div>
         </div>
 
+        <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label><span className={labelClass}>Proveedor</span><input list="lot-supplier-suggestions" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} placeholder="Existente o nuevo" className={inputClass} />
+            <datalist id="lot-supplier-suggestions">{supplierSuggestions(supplierNames, supplierName).map((name) => <option key={name} value={name} />)}</datalist></label>
+          <label className="flex items-center gap-2 pt-5 text-sm font-extrabold text-slate-900"><input type="checkbox" checked={isCredit} onChange={(e) => setIsCredit(e.target.checked)} className="h-4 w-4 accent-[#76B900]" /> Crédito / Cuenta por pagar</label>
+          <label><span className={labelClass}>Abono inicial $</span><input type="number" min="0" step="0.01" value={initialPayment} onChange={(e) => setInitialPayment(e.target.value)} className={inputClass} /></label>
+          <label><span className={labelClass}>Vencimiento</span><input type="date" value={payableDueDate} onChange={(e) => setPayableDueDate(e.target.value)} className={inputClass} /></label>
+          <p className="text-xs font-bold text-slate-500 tabular-nums sm:col-span-2 lg:col-span-4">Total lote {money(round2(merchandiseUsd + num(transportTotal)))} · Saldo por pagar {money(Math.max(0, round2(merchandiseUsd + num(transportTotal) - num(initialPayment))))}</p>
+        </div>
         <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
           <p className="flex items-center gap-2 text-sm font-extrabold text-slate-800"><Camera className="h-5 w-5 text-[#76B900]" /> Fotos de facturas</p>
           <div className="mt-2 flex flex-wrap gap-2">

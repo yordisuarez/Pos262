@@ -23,6 +23,7 @@ export type SyncEntityType =
   | 'branch'
   | 'cashier'
   | 'customerPayment'
+  | 'accountPayable'
   | 'businessSettings';
 
 export interface ExtraChargeOption {
@@ -343,6 +344,15 @@ export interface CustomerPaymentRecord {
   syncedAt?: string;
 }
 
+export interface AccountPayablePayment {
+  id: string; amountUsd: number; createdAt: string; note?: string;
+}
+export interface AccountPayable {
+  id: string; supplierName: string; reference?: string; lotId?: string;
+  issueDate: string; dueDate?: string; totalUsd: number;
+  payments: AccountPayablePayment[]; source: 'manual' | 'lot';
+  createdAt: string; updatedAt: string; syncStatus: SyncStatus; syncedAt?: string;
+}
 export interface Sale {
   id: string;
   receiptNumber: string;

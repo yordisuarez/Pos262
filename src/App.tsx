@@ -83,6 +83,7 @@ import {
   PasswordRecoveryModal,
 } from './components/PasswordRecoveryModal';
 import { CustomersModule } from './components/CustomersModule';
+import { AccountsManager } from './components/AccountsManager';
 import { PriceCheckerView } from './components/PriceCheckerView';
 import { ProductImageBox } from './components/ProductImageBox';
 import { AppUpdateNotifier } from './components/AppUpdateNotifier';
@@ -118,6 +119,7 @@ import {
   normalizeCashierPermissions,
 } from './services/permissions';
 import type {
+  AccountPayable,
   Branch,
   BusinessSettings,
   CartItem,
@@ -153,6 +155,7 @@ type WorkspaceTab =
   | 'analytics'
   | 'costing'
   | 'purchases'
+  | 'accounts'
   | 'services'
   | 'settings'
   | 'subscriptions';
@@ -511,6 +514,7 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerPayments, setCustomerPayments] = useState<CustomerPaymentRecord[]>([]);
+  const [accountsPayable, setAccountsPayable] = useState<AccountPayable[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [transfers, setTransfers] = useState<StockTransfer[]>([]);
@@ -739,6 +743,7 @@ export default function App() {
       loadedProducts,
       loadedCustomers,
       loadedCustomerPayments,
+      loadedAccountsPayable,
       loadedSales,
       loadedShifts,
       loadedTransfers,
@@ -752,6 +757,7 @@ export default function App() {
       db.products.toArray(),
       db.customers.toArray(),
       db.customerPayments.orderBy('createdAt').reverse().toArray(),
+      db.accountsPayable.orderBy('updatedAt').reverse().toArray(),
       db.sales.orderBy('createdAt').reverse().toArray(),
       db.shifts.orderBy('openedAt').reverse().toArray(),
       db.stockTransfers.orderBy('createdAt').reverse().toArray(),
@@ -770,6 +776,7 @@ export default function App() {
     setProducts(loadedProducts);
     setCustomers(loadedCustomers);
     setCustomerPayments(loadedCustomerPayments);
+    setAccountsPayable(loadedAccountsPayable);
     setSales(loadedSales);
     setShifts(loadedShifts);
     setTransfers(loadedTransfers);
@@ -1434,6 +1441,7 @@ export default function App() {
       (activeTab === 'inventory' && !isAdmin && !permissions.viewInventory) ||
       (activeTab === 'reports' && !isAdmin && !permissions.viewReports) ||
       (activeTab === 'costing' && !isAdmin && !permissions.manageCosting) ||
+      (activeTab === 'accounts' && !isAdmin && !permissions.manageCosting && !permissions.viewReports) ||
       (activeTab === 'webCatalog' && !isAdmin)
     ) {
       setActiveTab('pos');
@@ -1972,6 +1980,7 @@ export default function App() {
         expenses,
         customers,
         customerPayments,
+        accountsPayable,
         products,
         supplierQuotes,
         cashiers,
@@ -1985,6 +1994,7 @@ export default function App() {
       expenses,
       customers,
       customerPayments,
+      accountsPayable,
       products,
       supplierQuotes,
       cashiers,
@@ -4911,6 +4921,13 @@ export default function App() {
                     </button>
                   </>
                 )}
+                {(isAdmin || permissions.manageCosting || permissions.viewReports) && (
+                  <button type="button" role="menuitem" onClick={() => { setActiveTab('accounts'); setNavMenuOpen(false); }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${activeTab === 'accounts' ? 'bg-[#F7FEE7] text-[#3F6212]' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`}>
+                    <span className="inline-flex items-center gap-2"><Wallet className="h-3.5 w-3.5 shrink-0" /><span>Cuentas por cobrar / pagar</span></span>
+                    {activeTab === 'accounts' && <Check className="h-3.5 w-3.5 shrink-0 text-[#558B00]" />}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -5457,6 +5474,16 @@ export default function App() {
               await handleLoadStock(params);
             }}
           />
+        </div>
+      )}
+
+      {activeTab === 'accounts' && activeCashier && (isAdmin || permissions.manageCosting || permissions.viewReports) && (
+        <div className="flex-1 overflow-y-auto">
+          <AccountsManager customers={customers} sales={visibleSales} customerPayments={customerPayments}
+            accountsPayable={accountsPayable} supplierQuotes={supplierQuotes} activeCashier={activeCashier}
+            activeBranch={activeBranch} exchangeRate={exchangeRate} cloudUserId={cloudUser?.id ?? null}
+            onRefreshData={async () => { await reloadAllData(); if (navigator.onLine) await triggerSyncQueue('auto'); }}
+            onAddCustomer={handleRegisterCustomerFromModule} onDeleteCustomer={handleDeleteCustomer} />
         </div>
       )}
 

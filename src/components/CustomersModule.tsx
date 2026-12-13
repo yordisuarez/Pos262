@@ -120,6 +120,7 @@ interface CustomersModuleProps {
   onRefreshData?: () => Promise<void>;
   onAddCustomer?: (customer: Customer) => Promise<void>;
   onDeleteCustomer?: (customerId: string) => Promise<void>;
+  debtOnly?: boolean;
 }
 
 export const CustomersModule: React.FC<CustomersModuleProps> = ({
@@ -133,11 +134,12 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
   onRefreshData,
   onAddCustomer,
   onDeleteCustomer,
+  debtOnly = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(customers[0]?.id || '');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'debt' | 'paid'>('all');
-  const [listFilter, setListFilter] = useState<'all' | 'debt' | 'paid'>('all');
+  const [listFilter, setListFilter] = useState<'all' | 'debt' | 'paid'>(debtOnly ? 'debt' : 'all');
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
 
   // Edit customer modal state
@@ -1392,9 +1394,10 @@ export const CustomersModule: React.FC<CustomersModuleProps> = ({
                     onChange={(e) => setPaymentAmountVesInput(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:border-[#76B900] focus:outline-none"
                   />
-                  <p className="mt-1 text-[11px] text-slate-500 font-mono">
-                    Equivalente en USD: {formatUsd((parseFloat(paymentAmountVesInput.replace(',', '.')) || 0) / safeRate)}
-                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-500 font-mono">Equivalente en USD: {formatUsd((parseFloat(paymentAmountVesInput.replace(',', '.')) || 0) / safeRate)}</p>
+                    <button type="button" onClick={() => setPaymentAmountVesInput((debtOf(paymentCustomer.id) * safeRate).toFixed(2))} className="rounded-md bg-[#76B900] px-2.5 py-1 text-[11px] font-extrabold text-slate-950">Cobrar todo</button>
+                  </div>
                 </div>
 
                 <div>
