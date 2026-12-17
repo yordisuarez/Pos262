@@ -549,6 +549,32 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [applyTax, setApplyTax] = useState<boolean>(false);
+  const [applyCashea, setApplyCashea] = useState<boolean>(false);
+  const [taxBeforeCashea, setTaxBeforeCashea] = useState<boolean>(false);
+
+  const handleToggleCashea = (checked: boolean) => {
+    if (checked) {
+      setTaxBeforeCashea(applyTax);
+      setApplyCashea(true);
+      setApplyTax(true);
+    } else {
+      setApplyCashea(false);
+      setApplyTax(taxBeforeCashea);
+    }
+  };
+
+  const handleToggleTax = (checked: boolean) => {
+    setApplyTax(checked);
+    // Cashea exige IVA: apagar IVA también apaga Cashea y su comisión.
+    if (!checked && applyCashea) setApplyCashea(false);
+  };
+
+  const resetCasheaToggle = () => {
+    if (applyCashea) {
+      setApplyCashea(false);
+      setApplyTax(taxBeforeCashea);
+    }
+  };
   const [orderNotes, setOrderNotes] = useState<string>('');
   const [mobileCartOpen, setMobileCartOpen] = useState<boolean>(false);
   const [weightPrompt, setWeightPrompt] = useState<{
@@ -1546,9 +1572,10 @@ export default function App() {
       saleType: 'cash',
       items: pendingData.cart,
       exchangeRate: pendingData.exchangeRate,
-      subtotalUsd: pendingData.totalUsd,
-      taxRate: 0.16,
-      taxUsd: round2((pendingData.totalUsd * 0.16) / 1.16),
+      subtotalUsd: pendingData.subtotalUsd ?? pendingData.totalUsd,
+      taxRate: pendingData.taxRate ?? 0.16,
+      taxUsd:
+        pendingData.taxUsd ?? round2((pendingData.totalUsd * 0.16) / 1.16),
       totalUsd: pendingData.totalUsd,
       totalVes: pendingData.totalVes,
       paidUsd: pendingData.totalUsd,
@@ -1561,6 +1588,10 @@ export default function App() {
           amountVes: pendingData.totalVes,
         },
       ],
+      extraCharges:
+        pendingData.extraCharges && pendingData.extraCharges.length > 0
+          ? pendingData.extraCharges
+          : undefined,
       createdAt: nowIso,
       updatedAt: nowIso,
       syncStatus: 'pending',
@@ -1594,6 +1625,7 @@ export default function App() {
     });
 
     setCart([]);
+    resetCasheaToggle();
     setCheckoutOpen(false);
     await reloadAllData();
   };
@@ -1637,6 +1669,10 @@ export default function App() {
       selectedCustomerId: selectedCustomer.id,
       customerName: selectedCustomer.name,
       exchangeRate,
+      subtotalUsd: cartTotals.subtotalUsd,
+      taxRate: cartTotals.taxRate,
+      taxUsd: cartTotals.taxUsd,
+      extraCharges: cartTotals.appliedExtraCharges,
       totalUsd: cartTotals.totalUsd,
       totalVes: cartTotals.totalVes,
       branchId: activeBranch?.id || '',
@@ -3402,15 +3438,25 @@ export default function App() {
   };
 
   const cartTotals = useMemo(() => {
-    const totals = calculateCartTotals(cart, exchangeRate, applyTax);
+    const totals = calculateCartTotals(cart, exchangeRate, applyTax, applyCashea);
     const itemCount = roundQty(cart.reduce((sum, item) => sum + item.quantity, 0));
     return {
       ...totals,
-      appliedExtraCharges: [],
-      totalExtraChargesUsd: 0,
+      appliedExtraCharges:
+        applyCashea && totals.casheaUsd > 0
+          ? [
+              {
+                id: 'cashea-commission',
+                name: 'Comisión Cashea',
+                ratePercent: 6,
+                amountUsd: totals.casheaUsd,
+              },
+            ]
+          : [],
+      totalExtraChargesUsd: totals.casheaUsd,
       itemCount,
     };
-  }, [cart, applyTax, exchangeRate]);
+  }, [cart, applyTax, applyCashea, exchangeRate]);
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3973,6 +4019,7 @@ export default function App() {
       await reloadAllData();
       setCompletedSale(newSale);
       setCart([]);
+      resetCasheaToggle();
       setOrderNotes('');
       setPayments([]);
       setSelectedCustomerId('');
@@ -4214,20 +4261,32 @@ export default function App() {
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={applyTax}
-              onChange={(e) => setApplyTax(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-            />
-            IVA 16%
-          </label>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={applyTax}
+                onChange={(e) => handleToggleTax(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+              />
+              IVA 16%
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={applyCashea}
+                onChange={(e) => handleToggleCashea(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+              />
+              Cashea
+            </label>
+          </div>
           {cart.length > 0 && (
             <button
               type="button"
               onClick={() => {
                 setCart([]);
+                resetCasheaToggle();
                 setSelectedCustomerId('');
               }}
               className="text-[11px] font-medium text-slate-500 hover:text-red-600 transition-colors cursor-pointer whitespace-nowrap"
@@ -4254,6 +4313,12 @@ export default function App() {
             <div className="flex items-center justify-between">
               <span>IVA (16%)</span>
               <span className="font-medium text-slate-700">{formatPrimary(cartTotals.taxUsdExact)}</span>
+            </div>
+          )}
+          {applyCashea && (
+            <div className="flex items-center justify-between">
+              <span>Comisión Cashea (6%)</span>
+              <span className="font-medium text-slate-700">{formatPrimary(cartTotals.casheaUsdExact)}</span>
             </div>
           )}
           <div

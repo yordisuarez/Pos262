@@ -25,7 +25,8 @@ export interface CartPricingItem {
 export function calculateCartTotals(
   items: CartPricingItem[],
   exchangeRate: number,
-  applyTax: boolean
+  applyTax: boolean,
+  applyCasheaCommission: boolean = false
 ) {
   const subtotalUsdExact = items.reduce(
     (sum, item) => sum + item.priceUsd * item.quantity,
@@ -37,16 +38,22 @@ export function calculateCartTotals(
     0
   );
   const taxUsdExact = taxableUsdExact * taxRate;
-  const totalUsdExact = subtotalUsdExact + taxUsdExact;
+  // Comisión Cashea: 6% sobre el subtotal completo (no sobre subtotal + IVA).
+  const casheaRate = applyCasheaCommission ? 0.06 : 0;
+  const casheaUsdExact = subtotalUsdExact * casheaRate;
+  const totalUsdExact = subtotalUsdExact + taxUsdExact + casheaUsdExact;
 
   return {
     subtotalUsdExact,
     taxRate,
     taxUsdExact,
+    casheaRate,
+    casheaUsdExact,
     totalUsdExact,
     // Montos contables en dólares: siempre a centavos.
     subtotalUsd: round2(subtotalUsdExact),
     taxUsd: round2(taxUsdExact),
+    casheaUsd: round2(casheaUsdExact),
     totalUsd: round2(totalUsdExact),
     // Bolívares desde el total exacto, no desde el dólar ya redondeado.
     totalVes: round2(totalUsdExact * exchangeRate),
