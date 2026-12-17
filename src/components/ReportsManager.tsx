@@ -273,12 +273,23 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
       0
     );
     const taxUsd = round2(taxableUsd * taxRate);
-    const totalUsd = round2(subtotalUsd + taxUsd);
+    // Cargos extra guardados (ej. Comisión Cashea 6%) se recalculan sobre
+    // el subtotal editado para no perderlos ni duplicarlos al editar.
+    const extraCharges = (editingSale.extraCharges || []).map((charge) => ({
+      ...charge,
+      amountUsd: round2((subtotalUsd * charge.ratePercent) / 100),
+    }));
+    const extraChargesUsd = round2(
+      extraCharges.reduce((sum, charge) => sum + charge.amountUsd, 0)
+    );
+    const totalUsd = round2(subtotalUsd + taxUsd + extraChargesUsd);
     const subtotalUsdExact = parsedItems.reduce(
       (sum, item) => sum + item.priceUsd * item.quantity,
       0
     );
-    const totalVes = round2((subtotalUsdExact + taxableUsd * taxRate) * rate);
+    const totalVes = round2(
+      (subtotalUsdExact + taxableUsd * taxRate + extraChargesUsd) * rate
+    );
 
     const parsedPaid = parseFloat(editPaidUsdInput.replace(',', '.'));
     const safePaidUsd = Number.isFinite(parsedPaid) && parsedPaid >= 0 ? round2(parsedPaid) : 0;
@@ -292,6 +303,8 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
       subtotalUsd,
       taxRate,
       taxUsd,
+      extraCharges,
+      extraChargesUsd,
       totalUsd,
       totalVes,
       paidUsd: safePaidUsd,
@@ -364,6 +377,8 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
       subtotalUsd: editPreview.subtotalUsd,
       taxRate: editPreview.taxRate,
       taxUsd: editPreview.taxUsd,
+      extraCharges:
+        editPreview.extraCharges.length > 0 ? editPreview.extraCharges : undefined,
       totalUsd: editPreview.totalUsd,
       totalVes: editPreview.totalVes,
       paidUsd: editPreview.paidUsd,
@@ -896,6 +911,18 @@ export const ReportsManager: React.FC<ReportsManagerProps> = ({
                   <p className="font-sans text-[11px] text-slate-500">IVA</p>
                   <p className="font-bold text-slate-900">{formatUsd(editPreview.taxUsd)}</p>
                 </div>
+                {editPreview.extraChargesUsd > 0 && (
+                  <div>
+                    <p className="font-sans text-[11px] text-slate-500">
+                      {editPreview.extraCharges
+                        .map((charge) => `${charge.name} (${charge.ratePercent}%)`)
+                        .join(' + ')}
+                    </p>
+                    <p className="font-bold text-slate-900">
+                      {formatUsd(editPreview.extraChargesUsd)}
+                    </p>
+                  </div>
+                )}
                 <div>
                   <p className="font-sans text-[11px] text-slate-500">Total venta</p>
                   <p className="font-bold text-slate-900">{formatUsd(editPreview.totalUsd)}</p>

@@ -1,9 +1,8 @@
 {
-  "version": "v1.0.18",
-  "updatedAt": "2026-12-13T15:40:00Z",
+  "version": "v1.0.19",
+  "updatedAt": "2026-12-17T17:46:00Z",
   "changes": [
-    "Cuentas por cobrar: total USD/Bs, clientes con deuda real, detalle, abono parcial y Cobrar todo con registro permanente",
-    "Cuentas por pagar a proveedores: manual o automática desde lote a crédito, proveedor con sugerencias, abonos y marcar pagada",
-    "Al confirmar lote: proveedor, crédito/cuenta por pagar, abono inicial y vencimiento sin duplicar por lote"
+    "Carrito: interruptor Cashea junto al IVA; activa IVA 16% y suma comisión Cashea 6% sobre el subtotal con desglose visible",
+    "Configuración ordenada en apartados desplegables: Comercio y tasa, Ticket, Métodos de pago, Categorías, Usuarios y permisos, Sucursales, Nube y sincronización y Zona peligrosa"
   ]
 }

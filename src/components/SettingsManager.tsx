@@ -4,6 +4,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   CloudOff,
   CreditCard,
@@ -50,6 +51,69 @@ import {
   normalizeCashierPermissions,
   toggleCashierPermission,
 } from '../services/permissions';
+
+
+type SettingsSectionId =
+  | 'comercio'
+  | 'ticket'
+  | 'metodos'
+  | 'categorias'
+  | 'usuarios'
+  | 'sucursales'
+  | 'nube'
+  | 'peligro';
+
+// Solo apariencia: envuelve las secciones existentes en un acordeón.
+// Los controles y handlers de adentro quedan tal cual; el contenido
+// cerrado sigue montado (oculto) para no perder lo escrito en formularios.
+const SettingsAccordionSection: React.FC<{
+  id: SettingsSectionId;
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  openSection: SettingsSectionId | null;
+  onToggle: (id: SettingsSectionId) => void;
+  badge?: React.ReactNode;
+  danger?: boolean;
+  children: React.ReactNode;
+}> = ({ id, title, subtitle, icon, openSection, onToggle, badge, danger, children }) => {
+  const open = openSection === id;
+  return (
+    <section
+      className={`overflow-hidden rounded-xl border bg-white ${
+        danger ? 'border-red-200' : 'border-slate-200'
+      }`}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => onToggle(id)}
+        className="flex w-full items-center gap-2.5 px-4 py-3.5 text-left cursor-pointer hover:bg-slate-50 transition-colors sm:px-5"
+      >
+        <span className="shrink-0">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span
+            className={`block truncate text-sm font-extrabold ${
+              danger ? 'text-red-700' : 'text-slate-900'
+            }`}
+          >
+            {title}
+          </span>
+          <span className="block truncate text-[11px] text-slate-500">{subtitle}</span>
+        </span>
+        {badge}
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      <div className={open ? 'space-y-4 border-t border-slate-200 p-4 sm:p-5' : 'hidden'}>
+        {children}
+      </div>
+    </section>
+  );
+};
 
 interface SettingsManagerProps {
   cloudUser: User | null;
@@ -188,6 +252,10 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   };
 
   const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+  const [openSettingsSection, setOpenSettingsSection] =
+    useState<SettingsSectionId | null>('comercio');
+  const toggleSettingsSection = (id: SettingsSectionId) =>
+    setOpenSettingsSection((prev) => (prev === id ? null : id));
   const [newCatInput, setNewCatInput] = useState<string>('');
   const [editingCatOld, setEditingCatOld] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState<string>('');
@@ -833,461 +901,701 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 p-4 lg:p-5">
-      <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="w-full sm:max-w-xs min-w-0">
-            <label
-              htmlFor="settings-active-branch-select"
-              className="block text-xs font-bold text-slate-900"
-            >
-              Sucursal activa
-            </label>
-            <div className="relative mt-1.5 flex items-center">
-              {isBranchLocked ? (
-                <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-              ) : (
-                <Building2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-              )}
-              <select
-                id="settings-active-branch-select"
-                aria-label="Seleccionar sucursal"
-                value={activeBranchId}
-                disabled={isBranchLocked}
-                title={
-                  isBranchLocked
-                    ? 'Sucursal fija asignada a este cajero'
-                    : 'Seleccionar sucursal activa'
-                }
-                onChange={(e) => onSelectBranch(e.target.value)}
-                className={`w-full truncate rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-xs font-medium focus:border-[#76B900] focus:bg-white focus:outline-none ${
-                  isBranchLocked
-                    ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
-                    : 'bg-slate-50 text-slate-900 cursor-pointer'
-                }`}
-              >
-                {visibleBranches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name} ({branch.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
-          <div className="flex items-center gap-2">
-            {cloudUser ? (
-              <Cloud className="h-4 w-4 text-[#76B900]" />
-            ) : (
-              <CloudOff className="h-4 w-4 text-slate-400" />
-            )}
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Cuenta en la nube y sincronización (Supabase)
-              </h2>
-              <p className="text-xs text-slate-500">
-                IndexedDB opera al instante en caja; la nube sincroniza tus dispositivos automáticamente.
-              </p>
-            </div>
-          </div>
-
+    <div className="mx-auto max-w-5xl space-y-3 p-4 lg:p-5">
+      <form onSubmit={handleSubmit} className="space-y-3">
+      <SettingsAccordionSection
+        id="comercio"
+        title="Comercio y tasa"
+        subtitle="Datos del comercio y tasa de cambio"
+        icon={<Store className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        badge={(
           <span
-            className={`text-xs font-semibold ${
-              cloudSyncState === 'synced'
-                ? 'text-[#558B00]'
-                : cloudSyncState === 'offline' || cloudSyncState === 'pending'
-                ? 'text-amber-700'
-                : cloudSyncState === 'error'
-                ? 'text-red-600'
-                : 'text-slate-500'
+            className={`text-[11px] font-semibold ${
+              businessSettings.syncStatus === 'synced' ? 'text-[#558B00]' : 'text-amber-700'
             }`}
           >
-            {syncStatusLabel}
+            {businessSettings.syncStatus === 'synced' ? 'Sincronizado' : 'Pendiente offline'}
           </span>
-        </div>
+        )}
+        danger={false}
+      >
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="settings-business-name"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Nombre del comercio *
+            </label>
+            <input
+              id="settings-business-name"
+              type="text"
+              required
+              value={businessName}
+              onChange={(e) => setBusinessName(e.target.value)}
+              placeholder="Comercial"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+            />
+          </div>
 
-        {cloudUser ? (
-          <div className="space-y-3.5">
-            <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-slate-500">Correo conectado</p>
-                <p className="truncate text-sm font-bold text-slate-900">{cloudUser.email}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
-                  {lastSyncedAt
-                    ? `Última sincronización: ${new Date(lastSyncedAt).toLocaleString('es-VE', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      })}`
-                    : 'Aún sin sincronización completada'}
-                  {' · '}
-                  Pendientes: {pendingSyncSummary.total}
+          <div>
+            <label htmlFor="settings-rif" className="block text-xs font-semibold text-slate-700">
+              RIF
+            </label>
+            <input
+              id="settings-rif"
+              type="text"
+              value={rif}
+              onChange={(e) => setRif(e.target.value)}
+              placeholder="J-00000000-0"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="settings-phone" className="block text-xs font-semibold text-slate-700">
+              Teléfono / WhatsApp
+            </label>
+            <input
+              id="settings-phone"
+              type="text"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+58 412-5550101"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="sm:col-span-2 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-900">
+                  Modo de Tasa de Cambio (Bs / $) *
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Selecciona tasa automática o tasa manual personalizada.
                 </p>
-                {subscription.record && subscription.accessStatus === 'active' && (
-                  <p className="mt-1 text-[11px] font-medium text-slate-600 font-mono tabular-nums">
-                    <span className="font-sans font-semibold text-[#558B00]">
-                      {subscription.planLabel}
-                    </span>
-                    {' · '}
-                    Vigente hasta{' '}
-                    {new Date(subscription.record.expiresAt).toLocaleDateString('es-VE', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                    {subscription.daysRemaining !== null && (
-                      <>
-                        {' · '}
-                        {subscription.daysRemaining === 1
-                          ? '1 día restante'
-                          : `${subscription.daysRemaining} días restantes`}
-                      </>
-                    )}
-                    {' · '}
-                    <a
-                      href={buildSubscriptionRenewalWhatsAppUrl(cloudUser.email)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-sans font-bold text-[#558B00] underline underline-offset-2 hover:text-[#3F6212]"
-                    >
-                      Renovar
-                    </a>
-                  </p>
-                )}
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-lg">
                 <button
                   type="button"
-                  disabled={!isOnline || isSyncing}
-                  onClick={() => void handleTriggerManualSync()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  onClick={async () => {
+                    setRateMode('auto');
+                    if (onRefreshAutoRate) {
+                      setIsRefreshingRate(true);
+                      const res = await onRefreshAutoRate();
+                      setIsRefreshingRate(false);
+                      if (res) {
+                        setExchangeRateInput(res.rate.toFixed(2));
+                        setRateStatusMessage('Tasa automática actualizada correctamente desde DolarAPI.');
+                      } else {
+                        setRateStatusMessage('No se pudo conectar con DolarAPI (usando última tasa guardada). Cambia a tasa manual si deseas fijarla tú mismo.');
+                      }
+                    }
+                  }}
+                  className={`rounded px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    rateMode === 'auto'
+                      ? 'bg-[#84CC16] text-slate-950 shadow-xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  {isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}
+                  Tasa automática
                 </button>
-
                 <button
                   type="button"
-                  disabled={signingOut}
-                  onClick={() => void handleSignOut()}
-                  title="Cierra la sesión y vuelve al inicio con correo y contraseña sin borrar los datos del comercio"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer whitespace-nowrap"
+                  onClick={() => {
+                    setRateMode('manual');
+                    setRateStatusMessage('Modo manual activo. Puedes editar la tasa libremente.');
+                  }}
+                  className={`rounded px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    rateMode === 'manual'
+                      ? 'bg-white text-slate-900 shadow-xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
+                  Tasa manual
                 </button>
               </div>
             </div>
 
-            {syncFeedback && !lastSyncError && (
-              <div className="flex items-center gap-1.5 rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] px-3 py-2 text-xs font-medium text-[#3F6212]">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
-                <span>{syncFeedback}</span>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+              <div className="flex-1">
+                <label htmlFor="settings-rate" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Valor actual (Bs / $)
+                </label>
+                <input
+                  id="settings-rate"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  disabled={rateMode === 'auto'}
+                  value={exchangeRateInput}
+                  onChange={(e) => setExchangeRateInput(e.target.value)}
+                  className={`w-full rounded-lg border border-slate-200 py-1.5 px-3 font-mono text-xs font-bold tabular-nums text-[#558B00] focus:border-[#76B900] focus:bg-white focus:outline-none ${
+                    rateMode === 'auto' ? 'bg-slate-100 cursor-not-allowed opacity-80' : 'bg-white'
+                  }`}
+                />
               </div>
-            )}
 
-            {!isOnline && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                <span>
-                  Sin conexión a internet. Todas las ventas y movimientos se guardan localmente y se subirán automáticamente al reconectar.
-                </span>
-              </div>
-            )}
+              {rateMode === 'manual' && (
+                <div className="sm:self-end">
+                  <button
+                    type="button"
+                    disabled={savingManualRate}
+                    onClick={async () => {
+                      const parsed = parseFloat(exchangeRateInput.replace(',', '.'));
+                      if (!Number.isFinite(parsed) || parsed <= 0) {
+                        setRateStatusMessage('Ingresa una tasa manual válida mayor a 0.');
+                        return;
+                      }
+                      const rounded = Math.round((parsed + Number.EPSILON) * 100) / 100;
+                      setSavingManualRate(true);
+                      await onSaveExchangeRate(rounded);
+                      setSavingManualRate(false);
+                      setRateStatusMessage(`Tasa manual guardada correctamente a Bs ${rounded.toFixed(2)}/$.`);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{savingManualRate ? 'Guardando...' : 'Guardar tasa'}</span>
+                  </button>
+                </div>
+              )}
 
-            {lastSyncError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                Detalle de sincronización: {lastSyncError}
-              </div>
-            )}
-          </div>
-        ) : null}
-      </section>
+              {rateMode === 'auto' && (
+                <div className="sm:self-end">
+                  <button
+                    type="button"
+                    disabled={isRefreshingRate}
+                    onClick={async () => {
+                      if (onRefreshAutoRate) {
+                        setIsRefreshingRate(true);
+                        const res = await onRefreshAutoRate();
+                        setIsRefreshingRate(false);
+                        if (res) {
+                          setExchangeRateInput(res.rate.toFixed(2));
+                          setRateStatusMessage('Tasa actualizada correctamente desde DolarAPI.');
+                        } else {
+                          setRateStatusMessage('No se pudo conectar con DolarAPI (usando última tasa guardada). Cambia a tasa manual si deseas fijarla tú mismo.');
+                        }
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${isRefreshingRate ? 'animate-spin' : ''}`} />
+                    <span>Actualizar ahora</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-[#76B900]" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Sucursales y tiendas ({branches.length})
-              </h2>
-              <p className="text-xs text-slate-500">
-                Crea, edita nombre/código, desactiva o elimina sucursales sin perder stock ni historial asociado
+            {rateStatusMessage && (
+              <p className={`text-[11px] font-medium pt-1 ${rateStatusMessage.includes('No se pudo') ? 'text-amber-700' : 'text-slate-600'}`}>
+                {rateStatusMessage}
               </p>
-            </div>
+            )}
           </div>
 
+          <div className="sm:col-span-2">
+            <label
+              htmlFor="settings-address"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Dirección fiscal
+            </label>
+            <input
+              id="settings-address"
+              type="text"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Av. Bolívar, Edif. Comercial Local 4"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+            />
+          </div>
+        </div>
+          {formError && (
+            <p className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {formError}
+            </p>
+          )}
+
+          {saveMessage && (
+            <p className="sm:col-span-2 flex items-center gap-1.5 rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] px-3 py-2 text-xs font-medium text-[#3F6212]">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+              {saveMessage}
+            </p>
+          )}
+
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Guardando...' : 'Guardar configuración'}
+            </button>
+          </div>
+      </SettingsAccordionSection>
+
+      <SettingsAccordionSection
+        id="ticket"
+        title="Ticket"
+        subtitle="Factura, ticket de impresión y recibos"
+        icon={<FileText className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={false}
+      >
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-[#76B900]" />
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Editor de Factura y Ticket de Impresión</h3>
+                <p className="text-[11px] text-slate-500">
+                  Personaliza la cabecera, pie de página y los campos visibles en tus tickets y recibos
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Encabezado Personalizado (Línea superior opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={customHeader}
+                    onChange={(e) => setCustomHeader(e.target.value)}
+                    placeholder="Ej. SUCURSAL PRINCIPAL - CENTRO"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Pie de Página / Mensaje de Agradecimiento
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={customFooter}
+                    onChange={(e) => setCustomFooter(e.target.value)}
+                    placeholder="Ej. ¡Gracias por su compra! Vuelva pronto."
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none resize-none"
+                  />
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-slate-200">
+                  <p className="text-[11px] font-bold text-slate-900">Campos a mostrar en el ticket:</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showCustomerInfo}
+                        onChange={(e) => setShowCustomerInfo(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Información del cliente</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showItemLines}
+                        onChange={(e) => setShowItemLines(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Líneas de productos</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showUsdReference}
+                        onChange={(e) => setShowUsdReference(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Referencia en USD ($)</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showBsTotal}
+                        onChange={(e) => setShowBsTotal(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Total en Bolívares (Bs)</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showPaymentMethod}
+                        onChange={(e) => setShowPaymentMethod(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Métodos de pago</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showOrderNote}
+                        onChange={(e) => setShowOrderNote(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Nota del pedido</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showBranchName}
+                        onChange={(e) => setShowBranchName(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Mostrar nombre de sucursal</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showExchangeRateLine}
+                        onChange={(e) => setShowExchangeRateLine(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
+                      />
+                      <span>Mostrar línea de tasa aplicada</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Preview Card */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                  <span className="text-xs font-bold text-slate-700">Vista Previa del Ticket</span>
+                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">En vivo</span>
+                </div>
+                <div className="rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[10px] leading-tight text-slate-800 space-y-0.5 shadow-2xs">
+                  {customHeader && <p className="text-center font-bold text-slate-900">{customHeader}</p>}
+                  {customHeader && <p className="text-center text-slate-400">------------------------------</p>}
+                  <p className="text-center font-extrabold text-slate-900">
+                    *{businessName || 'Comercial'}{showBranchName ? ' — Sucursal Principal' : ''}*
+                  </p>
+                  {rif && <p className="text-center text-slate-600">RIF: {rif}</p>}
+                  {address && <p className="text-center text-slate-600">Dirección: {address}</p>}
+                  {phone && <p className="text-center text-slate-600">Teléfono: {phone}</p>}
+                  <p className="text-slate-600">Recibo: P262-0001</p>
+                  <p className="text-slate-600">Fecha: 28/11/2026 14:30</p>
+                  <p className="text-slate-600">Cajero: Admin Principal</p>
+                  {showCustomerInfo && <p className="text-slate-600">Cliente: Juan Pérez</p>}
+                  <p className="text-slate-600">Modalidad: Contado</p>
+                  {showExchangeRateLine && (
+                    <p className="text-slate-600">Tasa aplicada: Bs {exchangeRateInput || '930.00'} / $</p>
+                  )}
+                  <p className="text-slate-400">------------------------------</p>
+                  {showItemLines && (
+                    <>
+                      <p className="text-slate-800">1x Producto Ejemplo A</p>
+                      <p className="text-slate-600 pl-3">
+                        {showUsdReference && '$10.00'} {showUsdReference && showBsTotal && '/ '} {showBsTotal && 'Bs 9,300.00'}
+                      </p>
+                      <p className="text-slate-400">------------------------------</p>
+                    </>
+                  )}
+                  <p className="text-slate-800">Subtotal: $10.00</p>
+                  <p className="font-bold text-slate-900">
+                    TOTAL: {showUsdReference && '$10.00'} {showUsdReference && showBsTotal && '/ '} {showBsTotal && 'Bs 9,300.00'}
+                  </p>
+                  {showPaymentMethod && (
+                    <p className="text-slate-600">Pagos: • Pago Móvil: Bs 9,300.00 ($10.00)</p>
+                  )}
+                  {showOrderNote && <p className="text-slate-600 italic">Nota: Ejemplo de nota</p>}
+                  {customFooter && <p className="text-center text-slate-400">------------------------------</p>}
+                  {customFooter && <p className="text-center font-semibold text-slate-900">{customFooter}</p>}
+                </div>
+              </div>
+            </div>
+          </div>
+          {formError && (
+            <p className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {formError}
+            </p>
+          )}
+
+          {saveMessage && (
+            <p className="sm:col-span-2 flex items-center gap-1.5 rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] px-3 py-2 text-xs font-medium text-[#3F6212]">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+              {saveMessage}
+            </p>
+          )}
+
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Guardando...' : 'Guardar configuración'}
+            </button>
+          </div>
+      </SettingsAccordionSection>
+
+      <SettingsAccordionSection
+        id="metodos"
+        title="Métodos de pago"
+        subtitle="Métodos habilitados en la pantalla de cobro"
+        icon={<CreditCard className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={false}
+      >
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-[#76B900]" />
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Métodos de Pago Habilitados (Auto-Guardado)</h3>
+                <p className="text-[11px] text-slate-500">
+                  Activa o desactiva los métodos de pago disponibles en la pantalla de cobro del POS en tiempo real
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {[
+                { key: 'efectivoBs', label: 'Efectivo Bolívares (Bs)', desc: 'Efectivo moneda nacional' },
+                { key: 'efectivoDivisa', label: 'Efectivo Divisa ($)', desc: 'Efectivo moneda extranjera' },
+                { key: 'pagoMovil', label: 'Pago Móvil', desc: 'Transferencia móvil instantánea' },
+                { key: 'biopago', label: 'Biopago', desc: 'Sistema biométrico de pago' },
+                { key: 'puntoDeVenta', label: 'Punto de Venta (POS)', desc: 'Terminal bancario de tarjeta' },
+                { key: 'binanceUsdt', label: 'Binance (USDT)', desc: 'Criptomonedas estables' },
+                { key: 'casheaManual', label: 'Cashea Manual', desc: 'Financiamiento por cuotas offline' },
+                { key: 'credit', label: 'Crédito / Fiado', desc: 'Ventas a cobrar con saldo pendiente' },
+              ].map((item) => {
+                const isEnabled = enabledPaymentMethods[item.key] ?? DEFAULT_ENABLED_PAYMENT_METHODS[item.key] ?? false;
+                return (
+                  <label
+                    key={item.key}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 hover:border-slate-300 transition-colors cursor-pointer select-none shadow-2xs"
+                  >
+                    <div className="space-y-0.5">
+                      <span className="text-xs font-bold text-slate-900">{item.label}</span>
+                      <p className="text-[10px] text-slate-500">{item.desc}</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={isEnabled}
+                      onChange={() => handleTogglePaymentMethod(item.key)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#76B900] cursor-pointer"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          {formError && (
+            <p className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {formError}
+            </p>
+          )}
+
+          {saveMessage && (
+            <p className="sm:col-span-2 flex items-center gap-1.5 rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] px-3 py-2 text-xs font-medium text-[#3F6212]">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+              {saveMessage}
+            </p>
+          )}
+
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Guardando...' : 'Guardar configuración'}
+            </button>
+          </div>
+      </SettingsAccordionSection>
+      </form>
+
+      <SettingsAccordionSection
+        id="categorias"
+        title="Categorías"
+        subtitle="Categorías de productos e inventario"
+        icon={<SlidersHorizontal className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={false}
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-slate-500">
+            Administra las categorías de tu inventario y catálogo web ({allCategories.length} categorías)
+          </p>
           <button
             type="button"
             onClick={() => {
-              setShowAddBranchForm((prev) => !prev);
-              setBranchFeedback(null);
+              setCatFeedback(null);
+              setCategoryModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors whitespace-nowrap cursor-pointer self-start sm:self-auto"
           >
-            <Plus className="h-3.5 w-3.5" />
-            {showAddBranchForm ? 'Cerrar formulario' : 'Nueva sucursal'}
+            <Pencil className="h-3.5 w-3.5" />
+            Editar categorías
           </button>
         </div>
+      </SettingsAccordionSection>
 
-        {showAddBranchForm && (
-          <form
-            onSubmit={handleCreateBranchSubmit}
-            className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2"
-          >
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Nombre de la sucursal *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Ej. Sucursal Oeste"
-                value={newBranchName}
-                onChange={(e) => setNewBranchName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Código *</label>
-              <input
-                type="text"
-                required
-                placeholder={`Ej. SUC-${String(branches.length + 1).padStart(2, '0')}`}
-                value={newBranchCode}
-                onChange={(e) => setNewBranchCode(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-[#76B900] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Dirección</label>
-              <input
-                type="text"
-                placeholder="Av. Principal, Local 2"
-                value={newBranchAddress}
-                onChange={(e) => setNewBranchAddress(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Teléfono</label>
-              <input
-                type="text"
-                placeholder="+58 412-0000000"
-                value={newBranchPhone}
-                onChange={(e) => setNewBranchPhone(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-2 flex items-center justify-end gap-2">
+      {/* Category Manager Modal */}
+      {categoryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4">
+          <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-[#76B900]" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Gestión de categorías</h3>
+                  <p className="text-xs text-slate-500">Añade, renombra o elimina categorías de productos</p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowAddBranchForm(false)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                onClick={() => setCategoryModalOpen(false)}
+                aria-label="Cerrar"
+                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={creatingBranch}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
-              >
-                <Save className="h-3.5 w-3.5" />
-                {creatingBranch ? 'Guardando...' : 'Guardar sucursal'}
+                <X className="h-4 w-4" />
               </button>
             </div>
-          </form>
-        )}
 
-        {branchFeedback && (
-          <div
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium ${
-              branchFeedback.type === 'ok'
-                ? 'border-[#84CC16]/40 bg-[#F7FEE7] text-[#3F6212]'
-                : 'border-red-200 bg-red-50 text-red-700'
-            }`}
-          >
-            {branchFeedback.type === 'ok' && (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
-            )}
-            <span>{branchFeedback.text}</span>
-          </div>
-        )}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <form onSubmit={handleAddCategory} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Nueva categoría..."
+                  value={newCatInput}
+                  onChange={(e) => setNewCatInput(e.target.value)}
+                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#76B900] focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#84CC16] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Añadir
+                </button>
+              </form>
 
-        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-          {branches.map((branch) => {
-            const isEditing = editingBranchId === branch.id;
-            const isConfirmingDelete = confirmDeleteBranchId === branch.id;
-            const isSelected = activeBranchId === branch.id;
-
-            if (isEditing) {
-              return (
-                <li key={branch.id} className="bg-[#F7FEE7]/60 p-3.5">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Nombre *
-                      </label>
-                      <input
-                        type="text"
-                        value={editBranchName}
-                        onChange={(e) => setEditBranchName(e.target.value)}
-                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Código *
-                      </label>
-                      <input
-                        type="text"
-                        value={editBranchCode}
-                        onChange={(e) => setEditBranchCode(e.target.value)}
-                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Dirección
-                      </label>
-                      <input
-                        type="text"
-                        value={editBranchAddress}
-                        onChange={(e) => setEditBranchAddress(e.target.value)}
-                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700">
-                        Teléfono
-                      </label>
-                      <input
-                        type="text"
-                        value={editBranchPhone}
-                        onChange={(e) => setEditBranchPhone(e.target.value)}
-                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-2.5 flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setEditingBranchId(null)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                      Cancelar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingBranchEdit}
-                      onClick={() => void handleSaveBranchEdit(branch)}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#84CC16] px-3 py-1 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:opacity-50 cursor-pointer"
-                    >
-                      <Check className="h-3 w-3" />
-                      {savingBranchEdit ? 'Guardando...' : 'Guardar'}
-                    </button>
-                  </div>
-                </li>
-              );
-            }
-
-            return (
-              <li
-                key={branch.id}
-                className="flex flex-col gap-2 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold text-slate-900">
-                    {branch.name}{' '}
-                    <span className="font-mono font-semibold text-slate-600">({branch.code})</span>
-                    {isSelected && (
-                      <span className="ml-1.5 font-semibold text-[#558B00]">· En caja</span>
-                    )}
-                    {!branch.isActive && (
-                      <span className="ml-1.5 font-semibold text-amber-700">· Inactiva</span>
-                    )}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    {branch.address || 'Sin dirección'}
-                    {branch.phone ? ` · ${branch.phone}` : ''}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {isConfirmingDelete ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmDeleteBranch(branch)}
-                        className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 cursor-pointer"
-                      >
-                        Confirmar eliminar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteBranchId(null)}
-                        className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {!isSelected && branch.isActive && !isBranchLocked && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectBranch(branch.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#84CC16]/50 bg-[#F7FEE7] px-2 py-1 text-[11px] font-semibold text-[#3F6212] hover:bg-[#ECFCCB] cursor-pointer"
-                        >
-                          Usar en caja
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => startEditBranch(branch)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#76B900] hover:text-slate-900 cursor-pointer"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleBranch(branch)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                      >
-                        <Power className="h-3 w-3" />
-                        {branch.isActive ? 'Desactivar' : 'Activar'}
-                      </button>
-                      {branches.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteBranchId(branch.id)}
-                          aria-label={`Eliminar sucursal ${branch.name}`}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </>
+              {catFeedback && (
+                <p
+                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium ${
+                    catFeedback.type === 'ok'
+                      ? 'border-[#84CC16]/40 bg-[#F7FEE7] text-[#3F6212]'
+                      : 'border-red-200 bg-red-50 text-red-700'
+                  }`}
+                >
+                  {catFeedback.type === 'ok' && (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
                   )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                  <span>{catFeedback.text}</span>
+                </p>
+              )}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 overflow-hidden max-h-72 overflow-y-auto">
+                {allCategories.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-slate-500">No hay categorías registradas.</p>
+                ) : (
+                  allCategories.map((cat: string) => {
+                    const count = productList.filter(
+                      (p) => p.category.trim().toLowerCase() === cat.toLowerCase()
+                    ).length;
+                    const isEditing = editingCatOld === cat;
+
+                    return (
+                      <div key={cat} className="flex items-center justify-between gap-3 p-3 hover:bg-slate-50/70">
+                        {isEditing ? (
+                          <div className="flex flex-1 items-center gap-2">
+                            <input
+                              type="text"
+                              value={editingCatName}
+                              onChange={(e) => setEditingCatName(e.target.value)}
+                              className="flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleRenameCategory(cat)}
+                              className="rounded-md bg-[#84CC16] px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-[#76B900] cursor-pointer"
+                            >
+                              Guardar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingCatOld(null)}
+                              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-slate-900">{cat}</p>
+                              <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                                {count} {count === 1 ? 'producto' : 'productos'} asociados
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCatOld(cat);
+                                  setEditingCatName(cat);
+                                  setCatFeedback(null);
+                                }}
+                                title="Renombrar categoría"
+                                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteCategory(cat)}
+                                title="Eliminar categoría"
+                                className="rounded-md p-1.5 text-red-500 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end border-t border-slate-200 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setCategoryModalOpen(false)}
+                className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SettingsAccordionSection
+        id="usuarios"
+        title="Usuarios y permisos"
+        subtitle="Administrador, cajeros, PIN y permisos"
+        icon={<Users className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={false}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-[#76B900]" />
@@ -1820,625 +2128,479 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
             })}
           </ul>
         )}
-      </section>
+      </SettingsAccordionSection>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-2">
-            <Store className="h-4 w-4 text-[#76B900]" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Datos del comercio</h2>
-              <p className="text-xs text-slate-500">
-                Sincronizados en la tabla <span className="font-mono">business_settings</span> y usados en recibos de WhatsApp
-              </p>
+      <SettingsAccordionSection
+        id="sucursales"
+        title="Sucursales"
+        subtitle="Sucursal activa, tiendas y códigos"
+        icon={<Building2 className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={false}
+      >
+      <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="w-full sm:max-w-xs min-w-0">
+            <label
+              htmlFor="settings-active-branch-select"
+              className="block text-xs font-bold text-slate-900"
+            >
+              Sucursal activa
+            </label>
+            <div className="relative mt-1.5 flex items-center">
+              {isBranchLocked ? (
+                <Lock className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <Building2 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+              )}
+              <select
+                id="settings-active-branch-select"
+                aria-label="Seleccionar sucursal"
+                value={activeBranchId}
+                disabled={isBranchLocked}
+                title={
+                  isBranchLocked
+                    ? 'Sucursal fija asignada a este cajero'
+                    : 'Seleccionar sucursal activa'
+                }
+                onChange={(e) => onSelectBranch(e.target.value)}
+                className={`w-full truncate rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-xs font-medium focus:border-[#76B900] focus:bg-white focus:outline-none ${
+                  isBranchLocked
+                    ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
+                    : 'bg-slate-50 text-slate-900 cursor-pointer'
+                }`}
+              >
+                {visibleBranches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name} ({branch.code})
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-          <span
-            className={`text-[11px] font-semibold ${
-              businessSettings.syncStatus === 'synced' ? 'text-[#558B00]' : 'text-amber-700'
-            }`}
-          >
-            {businessSettings.syncStatus === 'synced' ? 'Sincronizado' : 'Pendiente offline'}
-          </span>
         </div>
-
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="settings-business-name"
-              className="block text-xs font-semibold text-slate-700"
-            >
-              Nombre del comercio *
-            </label>
-            <input
-              id="settings-business-name"
-              type="text"
-              required
-              value={businessName}
-              onChange={(e) => setBusinessName(e.target.value)}
-              placeholder="Comercial"
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="settings-rif" className="block text-xs font-semibold text-slate-700">
-              RIF
-            </label>
-            <input
-              id="settings-rif"
-              type="text"
-              value={rif}
-              onChange={(e) => setRif(e.target.value)}
-              placeholder="J-00000000-0"
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="settings-phone" className="block text-xs font-semibold text-slate-700">
-              Teléfono / WhatsApp
-            </label>
-            <input
-              id="settings-phone"
-              type="text"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+58 412-5550101"
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div className="sm:col-span-2 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div>
-                <label className="block text-xs font-bold text-slate-900">
-                  Modo de Tasa de Cambio (Bs / $) *
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  Selecciona tasa automática o tasa manual personalizada.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-lg">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setRateMode('auto');
-                    if (onRefreshAutoRate) {
-                      setIsRefreshingRate(true);
-                      const res = await onRefreshAutoRate();
-                      setIsRefreshingRate(false);
-                      if (res) {
-                        setExchangeRateInput(res.rate.toFixed(2));
-                        setRateStatusMessage('Tasa automática actualizada correctamente desde DolarAPI.');
-                      } else {
-                        setRateStatusMessage('No se pudo conectar con DolarAPI (usando última tasa guardada). Cambia a tasa manual si deseas fijarla tú mismo.');
-                      }
-                    }
-                  }}
-                  className={`rounded px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                    rateMode === 'auto'
-                      ? 'bg-[#84CC16] text-slate-950 shadow-xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Tasa automática
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRateMode('manual');
-                    setRateStatusMessage('Modo manual activo. Puedes editar la tasa libremente.');
-                  }}
-                  className={`rounded px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                    rateMode === 'manual'
-                      ? 'bg-white text-slate-900 shadow-xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Tasa manual
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-              <div className="flex-1">
-                <label htmlFor="settings-rate" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Valor actual (Bs / $)
-                </label>
-                <input
-                  id="settings-rate"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  disabled={rateMode === 'auto'}
-                  value={exchangeRateInput}
-                  onChange={(e) => setExchangeRateInput(e.target.value)}
-                  className={`w-full rounded-lg border border-slate-200 py-1.5 px-3 font-mono text-xs font-bold tabular-nums text-[#558B00] focus:border-[#76B900] focus:bg-white focus:outline-none ${
-                    rateMode === 'auto' ? 'bg-slate-100 cursor-not-allowed opacity-80' : 'bg-white'
-                  }`}
-                />
-              </div>
-
-              {rateMode === 'manual' && (
-                <div className="sm:self-end">
-                  <button
-                    type="button"
-                    disabled={savingManualRate}
-                    onClick={async () => {
-                      const parsed = parseFloat(exchangeRateInput.replace(',', '.'));
-                      if (!Number.isFinite(parsed) || parsed <= 0) {
-                        setRateStatusMessage('Ingresa una tasa manual válida mayor a 0.');
-                        return;
-                      }
-                      const rounded = Math.round((parsed + Number.EPSILON) * 100) / 100;
-                      setSavingManualRate(true);
-                      await onSaveExchangeRate(rounded);
-                      setSavingManualRate(false);
-                      setRateStatusMessage(`Tasa manual guardada correctamente a Bs ${rounded.toFixed(2)}/$.`);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{savingManualRate ? 'Guardando...' : 'Guardar tasa'}</span>
-                  </button>
-                </div>
-              )}
-
-              {rateMode === 'auto' && (
-                <div className="sm:self-end">
-                  <button
-                    type="button"
-                    disabled={isRefreshingRate}
-                    onClick={async () => {
-                      if (onRefreshAutoRate) {
-                        setIsRefreshingRate(true);
-                        const res = await onRefreshAutoRate();
-                        setIsRefreshingRate(false);
-                        if (res) {
-                          setExchangeRateInput(res.rate.toFixed(2));
-                          setRateStatusMessage('Tasa actualizada correctamente desde DolarAPI.');
-                        } else {
-                          setRateStatusMessage('No se pudo conectar con DolarAPI (usando última tasa guardada). Cambia a tasa manual si deseas fijarla tú mismo.');
-                        }
-                      }
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${isRefreshingRate ? 'animate-spin' : ''}`} />
-                    <span>Actualizar ahora</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {rateStatusMessage && (
-              <p className={`text-[11px] font-medium pt-1 ${rateStatusMessage.includes('No se pudo') ? 'text-amber-700' : 'text-slate-600'}`}>
-                {rateStatusMessage}
-              </p>
-            )}
-          </div>
-
-          <div className="sm:col-span-2">
-            <label
-              htmlFor="settings-address"
-              className="block text-xs font-semibold text-slate-700"
-            >
-              Dirección fiscal
-            </label>
-            <input
-              id="settings-address"
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Av. Bolívar, Edif. Comercial Local 4"
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">
-            <div className="flex items-center gap-2">
-              <FileText className="h-4 w-4 text-[#76B900]" />
-              <div>
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Editor de Factura y Ticket de Impresión</h3>
-                <p className="text-[11px] text-slate-500">
-                  Personaliza la cabecera, pie de página y los campos visibles en tus tickets y recibos
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Encabezado Personalizado (Línea superior opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={customHeader}
-                    onChange={(e) => setCustomHeader(e.target.value)}
-                    placeholder="Ej. SUCURSAL PRINCIPAL - CENTRO"
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Pie de Página / Mensaje de Agradecimiento
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={customFooter}
-                    onChange={(e) => setCustomFooter(e.target.value)}
-                    placeholder="Ej. ¡Gracias por su compra! Vuelva pronto."
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:bg-white focus:outline-none resize-none"
-                  />
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-slate-200">
-                  <p className="text-[11px] font-bold text-slate-900">Campos a mostrar en el ticket:</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showCustomerInfo}
-                        onChange={(e) => setShowCustomerInfo(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Información del cliente</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showItemLines}
-                        onChange={(e) => setShowItemLines(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Líneas de productos</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showUsdReference}
-                        onChange={(e) => setShowUsdReference(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Referencia en USD ($)</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showBsTotal}
-                        onChange={(e) => setShowBsTotal(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Total en Bolívares (Bs)</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showPaymentMethod}
-                        onChange={(e) => setShowPaymentMethod(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Métodos de pago</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showOrderNote}
-                        onChange={(e) => setShowOrderNote(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Nota del pedido</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showBranchName}
-                        onChange={(e) => setShowBranchName(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Mostrar nombre de sucursal</span>
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={showExchangeRateLine}
-                        onChange={(e) => setShowExchangeRateLine(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-300 accent-[#76B900]"
-                      />
-                      <span>Mostrar línea de tasa aplicada</span>
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Live Preview Card */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <span className="text-xs font-bold text-slate-700">Vista Previa del Ticket</span>
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">En vivo</span>
-                </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-[10px] leading-tight text-slate-800 space-y-0.5 shadow-2xs">
-                  {customHeader && <p className="text-center font-bold text-slate-900">{customHeader}</p>}
-                  {customHeader && <p className="text-center text-slate-400">------------------------------</p>}
-                  <p className="text-center font-extrabold text-slate-900">
-                    *{businessName || 'Comercial'}{showBranchName ? ' — Sucursal Principal' : ''}*
-                  </p>
-                  {rif && <p className="text-center text-slate-600">RIF: {rif}</p>}
-                  {address && <p className="text-center text-slate-600">Dirección: {address}</p>}
-                  {phone && <p className="text-center text-slate-600">Teléfono: {phone}</p>}
-                  <p className="text-slate-600">Recibo: P262-0001</p>
-                  <p className="text-slate-600">Fecha: 28/11/2026 14:30</p>
-                  <p className="text-slate-600">Cajero: Admin Principal</p>
-                  {showCustomerInfo && <p className="text-slate-600">Cliente: Juan Pérez</p>}
-                  <p className="text-slate-600">Modalidad: Contado</p>
-                  {showExchangeRateLine && (
-                    <p className="text-slate-600">Tasa aplicada: Bs {exchangeRateInput || '930.00'} / $</p>
-                  )}
-                  <p className="text-slate-400">------------------------------</p>
-                  {showItemLines && (
-                    <>
-                      <p className="text-slate-800">1x Producto Ejemplo A</p>
-                      <p className="text-slate-600 pl-3">
-                        {showUsdReference && '$10.00'} {showUsdReference && showBsTotal && '/ '} {showBsTotal && 'Bs 9,300.00'}
-                      </p>
-                      <p className="text-slate-400">------------------------------</p>
-                    </>
-                  )}
-                  <p className="text-slate-800">Subtotal: $10.00</p>
-                  <p className="font-bold text-slate-900">
-                    TOTAL: {showUsdReference && '$10.00'} {showUsdReference && showBsTotal && '/ '} {showBsTotal && 'Bs 9,300.00'}
-                  </p>
-                  {showPaymentMethod && (
-                    <p className="text-slate-600">Pagos: • Pago Móvil: Bs 9,300.00 ($10.00)</p>
-                  )}
-                  {showOrderNote && <p className="text-slate-600 italic">Nota: Ejemplo de nota</p>}
-                  {customFooter && <p className="text-center text-slate-400">------------------------------</p>}
-                  {customFooter && <p className="text-center font-semibold text-slate-900">{customFooter}</p>}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="sm:col-span-2 pt-4 border-t border-slate-200 space-y-4">
-            <div className="flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-[#76B900]" />
-              <div>
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Métodos de Pago Habilitados (Auto-Guardado)</h3>
-                <p className="text-[11px] text-slate-500">
-                  Activa o desactiva los métodos de pago disponibles en la pantalla de cobro del POS en tiempo real
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {[
-                { key: 'efectivoBs', label: 'Efectivo Bolívares (Bs)', desc: 'Efectivo moneda nacional' },
-                { key: 'efectivoDivisa', label: 'Efectivo Divisa ($)', desc: 'Efectivo moneda extranjera' },
-                { key: 'pagoMovil', label: 'Pago Móvil', desc: 'Transferencia móvil instantánea' },
-                { key: 'biopago', label: 'Biopago', desc: 'Sistema biométrico de pago' },
-                { key: 'puntoDeVenta', label: 'Punto de Venta (POS)', desc: 'Terminal bancario de tarjeta' },
-                { key: 'binanceUsdt', label: 'Binance (USDT)', desc: 'Criptomonedas estables' },
-                { key: 'casheaManual', label: 'Cashea Manual', desc: 'Financiamiento por cuotas offline' },
-                { key: 'credit', label: 'Crédito / Fiado', desc: 'Ventas a cobrar con saldo pendiente' },
-              ].map((item) => {
-                const isEnabled = enabledPaymentMethods[item.key] ?? DEFAULT_ENABLED_PAYMENT_METHODS[item.key] ?? false;
-                return (
-                  <label
-                    key={item.key}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 hover:border-slate-300 transition-colors cursor-pointer select-none shadow-2xs"
-                  >
-                    <div className="space-y-0.5">
-                      <span className="text-xs font-bold text-slate-900">{item.label}</span>
-                      <p className="text-[10px] text-slate-500">{item.desc}</p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={isEnabled}
-                      onChange={() => handleTogglePaymentMethod(item.key)}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#76B900] cursor-pointer"
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          {formError && (
-            <p className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-              {formError}
-            </p>
-          )}
-
-          {saveMessage && (
-            <p className="sm:col-span-2 flex items-center gap-1.5 rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] px-3 py-2 text-xs font-medium text-[#3F6212]">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
-              {saveMessage}
-            </p>
-          )}
-
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-4 py-2 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
-            >
-              <Save className="h-3.5 w-3.5" />
-              {saving ? 'Guardando...' : 'Guardar configuración'}
-            </button>
-          </div>
-        </form>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-[#76B900]" />
+            <Building2 className="h-4 w-4 text-[#76B900]" />
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Categorías de productos</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                Sucursales y tiendas ({branches.length})
+              </h2>
               <p className="text-xs text-slate-500">
-                Administra las categorías de tu inventario y catálogo web ({allCategories.length} categorías)
+                Crea, edita nombre/código, desactiva o elimina sucursales sin perder stock ni historial asociado
               </p>
             </div>
           </div>
+
           <button
             type="button"
             onClick={() => {
-              setCatFeedback(null);
-              setCategoryModalOpen(true);
+              setShowAddBranchForm((prev) => !prev);
+              setBranchFeedback(null);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors whitespace-nowrap cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Pencil className="h-3.5 w-3.5" />
-            Editar categorías
+            <Plus className="h-3.5 w-3.5" />
+            {showAddBranchForm ? 'Cerrar formulario' : 'Nueva sucursal'}
           </button>
         </div>
-      </section>
 
-      {/* Category Manager Modal */}
-      {categoryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4">
-          <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-[#76B900]" />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Gestión de categorías</h3>
-                  <p className="text-xs text-slate-500">Añade, renombra o elimina categorías de productos</p>
+        {showAddBranchForm && (
+          <form
+            onSubmit={handleCreateBranchSubmit}
+            className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Nombre de la sucursal *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Ej. Sucursal Oeste"
+                value={newBranchName}
+                onChange={(e) => setNewBranchName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Código *</label>
+              <input
+                type="text"
+                required
+                placeholder={`Ej. SUC-${String(branches.length + 1).padStart(2, '0')}`}
+                value={newBranchCode}
+                onChange={(e) => setNewBranchCode(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-[#76B900] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Dirección</label>
+              <input
+                type="text"
+                placeholder="Av. Principal, Local 2"
+                value={newBranchAddress}
+                onChange={(e) => setNewBranchAddress(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Teléfono</label>
+              <input
+                type="text"
+                placeholder="+58 412-0000000"
+                value={newBranchPhone}
+                onChange={(e) => setNewBranchPhone(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddBranchForm(false)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={creatingBranch}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {creatingBranch ? 'Guardando...' : 'Guardar sucursal'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {branchFeedback && (
+          <div
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium ${
+              branchFeedback.type === 'ok'
+                ? 'border-[#84CC16]/40 bg-[#F7FEE7] text-[#3F6212]'
+                : 'border-red-200 bg-red-50 text-red-700'
+            }`}
+          >
+            {branchFeedback.type === 'ok' && (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+            )}
+            <span>{branchFeedback.text}</span>
+          </div>
+        )}
+
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+          {branches.map((branch) => {
+            const isEditing = editingBranchId === branch.id;
+            const isConfirmingDelete = confirmDeleteBranchId === branch.id;
+            const isSelected = activeBranchId === branch.id;
+
+            if (isEditing) {
+              return (
+                <li key={branch.id} className="bg-[#F7FEE7]/60 p-3.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        Nombre *
+                      </label>
+                      <input
+                        type="text"
+                        value={editBranchName}
+                        onChange={(e) => setEditBranchName(e.target.value)}
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        Código *
+                      </label>
+                      <input
+                        type="text"
+                        value={editBranchCode}
+                        onChange={(e) => setEditBranchCode(e.target.value)}
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs uppercase text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        Dirección
+                      </label>
+                      <input
+                        type="text"
+                        value={editBranchAddress}
+                        onChange={(e) => setEditBranchAddress(e.target.value)}
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        Teléfono
+                      </label>
+                      <input
+                        type="text"
+                        value={editBranchPhone}
+                        onChange={(e) => setEditBranchPhone(e.target.value)}
+                        className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingBranchId(null)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingBranchEdit}
+                      onClick={() => void handleSaveBranchEdit(branch)}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#84CC16] px-3 py-1 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check className="h-3 w-3" />
+                      {savingBranchEdit ? 'Guardando...' : 'Guardar'}
+                    </button>
+                  </div>
+                </li>
+              );
+            }
+
+            return (
+              <li
+                key={branch.id}
+                className="flex flex-col gap-2 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900">
+                    {branch.name}{' '}
+                    <span className="font-mono font-semibold text-slate-600">({branch.code})</span>
+                    {isSelected && (
+                      <span className="ml-1.5 font-semibold text-[#558B00]">· En caja</span>
+                    )}
+                    {!branch.isActive && (
+                      <span className="ml-1.5 font-semibold text-amber-700">· Inactiva</span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {branch.address || 'Sin dirección'}
+                    {branch.phone ? ` · ${branch.phone}` : ''}
+                  </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCategoryModalOpen(false)}
-                aria-label="Cerrar"
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              <form onSubmit={handleAddCategory} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  placeholder="Nueva categoría..."
-                  value={newCatInput}
-                  onChange={(e) => setNewCatInput(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#76B900] focus:bg-white focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#84CC16] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Añadir
-                </button>
-              </form>
-
-              {catFeedback && (
-                <p
-                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium ${
-                    catFeedback.type === 'ok'
-                      ? 'border-[#84CC16]/40 bg-[#F7FEE7] text-[#3F6212]'
-                      : 'border-red-200 bg-red-50 text-red-700'
-                  }`}
-                >
-                  {catFeedback.type === 'ok' && (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {isConfirmingDelete ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmDeleteBranch(branch)}
+                        className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 cursor-pointer"
+                      >
+                        Confirmar eliminar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteBranchId(null)}
+                        className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {!isSelected && branch.isActive && !isBranchLocked && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectBranch(branch.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#84CC16]/50 bg-[#F7FEE7] px-2 py-1 text-[11px] font-semibold text-[#3F6212] hover:bg-[#ECFCCB] cursor-pointer"
+                        >
+                          Usar en caja
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => startEditBranch(branch)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#76B900] hover:text-slate-900 cursor-pointer"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleBranch(branch)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Power className="h-3 w-3" />
+                        {branch.isActive ? 'Desactivar' : 'Activar'}
+                      </button>
+                      {branches.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteBranchId(branch.id)}
+                          aria-label={`Eliminar sucursal ${branch.name}`}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </>
                   )}
-                  <span>{catFeedback.text}</span>
-                </p>
-              )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      </SettingsAccordionSection>
 
-              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 overflow-hidden max-h-72 overflow-y-auto">
-                {allCategories.length === 0 ? (
-                  <p className="p-4 text-center text-xs text-slate-500">No hay categorías registradas.</p>
-                ) : (
-                  allCategories.map((cat: string) => {
-                    const count = productList.filter(
-                      (p) => p.category.trim().toLowerCase() === cat.toLowerCase()
-                    ).length;
-                    const isEditing = editingCatOld === cat;
-
-                    return (
-                      <div key={cat} className="flex items-center justify-between gap-3 p-3 hover:bg-slate-50/70">
-                        {isEditing ? (
-                          <div className="flex flex-1 items-center gap-2">
-                            <input
-                              type="text"
-                              value={editingCatName}
-                              onChange={(e) => setEditingCatName(e.target.value)}
-                              className="flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-[#76B900] focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleRenameCategory(cat)}
-                              className="rounded-md bg-[#84CC16] px-2.5 py-1 text-xs font-bold text-slate-950 hover:bg-[#76B900] cursor-pointer"
-                            >
-                              Guardar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingCatOld(null)}
-                              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-slate-900">{cat}</p>
-                              <p className="text-[11px] text-slate-500 font-mono tabular-nums">
-                                {count} {count === 1 ? 'producto' : 'productos'} asociados
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingCatOld(cat);
-                                  setEditingCatName(cat);
-                                  setCatFeedback(null);
-                                }}
-                                title="Renombrar categoría"
-                                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteCategory(cat)}
-                                title="Eliminar categoría"
-                                className="rounded-md p-1.5 text-red-500 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end border-t border-slate-200 px-4 py-3">
-              <button
-                type="button"
-                onClick={() => setCategoryModalOpen(false)}
-                className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                Cerrar
-              </button>
+      <SettingsAccordionSection
+        id="nube"
+        title="Nube y sincronización"
+        subtitle="Cuenta, cola offline y base de datos local"
+        icon={<Cloud className="h-4 w-4 text-[#76B900]" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={false}
+      >
+      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+          <div className="flex items-center gap-2">
+            {cloudUser ? (
+              <Cloud className="h-4 w-4 text-[#76B900]" />
+            ) : (
+              <CloudOff className="h-4 w-4 text-slate-400" />
+            )}
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Cuenta en la nube y sincronización (Supabase)
+              </h2>
+              <p className="text-xs text-slate-500">
+                IndexedDB opera al instante en caja; la nube sincroniza tus dispositivos automáticamente.
+              </p>
             </div>
           </div>
+
+          <span
+            className={`text-xs font-semibold ${
+              cloudSyncState === 'synced'
+                ? 'text-[#558B00]'
+                : cloudSyncState === 'offline' || cloudSyncState === 'pending'
+                ? 'text-amber-700'
+                : cloudSyncState === 'error'
+                ? 'text-red-600'
+                : 'text-slate-500'
+            }`}
+          >
+            {syncStatusLabel}
+          </span>
         </div>
-      )}
+
+        {cloudUser ? (
+          <div className="space-y-3.5">
+            <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-slate-500">Correo conectado</p>
+                <p className="truncate text-sm font-bold text-slate-900">{cloudUser.email}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                  {lastSyncedAt
+                    ? `Última sincronización: ${new Date(lastSyncedAt).toLocaleString('es-VE', {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      })}`
+                    : 'Aún sin sincronización completada'}
+                  {' · '}
+                  Pendientes: {pendingSyncSummary.total}
+                </p>
+                {subscription.record && subscription.accessStatus === 'active' && (
+                  <p className="mt-1 text-[11px] font-medium text-slate-600 font-mono tabular-nums">
+                    <span className="font-sans font-semibold text-[#558B00]">
+                      {subscription.planLabel}
+                    </span>
+                    {' · '}
+                    Vigente hasta{' '}
+                    {new Date(subscription.record.expiresAt).toLocaleDateString('es-VE', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                    {subscription.daysRemaining !== null && (
+                      <>
+                        {' · '}
+                        {subscription.daysRemaining === 1
+                          ? '1 día restante'
+                          : `${subscription.daysRemaining} días restantes`}
+                      </>
+                    )}
+                    {' · '}
+                    <a
+                      href={buildSubscriptionRenewalWhatsAppUrl(cloudUser.email)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-sans font-bold text-[#558B00] underline underline-offset-2 hover:text-[#3F6212]"
+                    >
+                      Renovar
+                    </a>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={!isOnline || isSyncing}
+                  onClick={() => void handleTriggerManualSync()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#84CC16] px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-[#76B900] disabled:bg-slate-200 disabled:text-slate-400 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  {isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={signingOut}
+                  onClick={() => void handleSignOut()}
+                  title="Cierra la sesión y vuelve al inicio con correo y contraseña sin borrar los datos del comercio"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  {signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
+                </button>
+              </div>
+            </div>
+
+            {syncFeedback && !lastSyncError && (
+              <div className="flex items-center gap-1.5 rounded-lg border border-[#84CC16]/40 bg-[#F7FEE7] px-3 py-2 text-xs font-medium text-[#3F6212]">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#76B900]" />
+                <span>{syncFeedback}</span>
+              </div>
+            )}
+
+            {!isOnline && (
+              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>
+                  Sin conexión a internet. Todas las ventas y movimientos se guardan localmente y se subirán automáticamente al reconectar.
+                </span>
+              </div>
+            )}
+
+            {lastSyncError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                Detalle de sincronización: {lastSyncError}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
@@ -2478,7 +2640,18 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
             </div>
           ))}
         </div>
+      </section>
+      </SettingsAccordionSection>
 
+      <SettingsAccordionSection
+        id="peligro"
+        title="Zona peligrosa"
+        subtitle="Borrar todos los datos y dejar en blanco"
+        icon={<AlertTriangle className="h-4 w-4 text-red-600" />}
+        openSection={openSettingsSection}
+        onToggle={toggleSettingsSection}
+        danger={true}
+      >
         <div className="rounded-lg border border-red-200 bg-red-50/50 p-3.5 space-y-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2">
@@ -2570,7 +2743,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
             </p>
           )}
         </div>
-      </section>
+      </SettingsAccordionSection>
     </div>
   );
 };
